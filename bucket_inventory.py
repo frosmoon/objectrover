@@ -32,6 +32,7 @@ import argparse
 import json
 import os
 import random
+import ssl
 import sys
 import time
 import urllib.parse
@@ -43,7 +44,7 @@ USER_AGENT = "authorized-bucket-inventory/1.0"
 MAX_KEYS = 1000
 
 
-def fetch_page(list_url: str, marker: str | None, timeout: int) -> tuple[list[dict], bool, str | None]:
+def fetch_page(list_url: str, marker: str | None, timeout: int, insecure: bool = False) -> tuple[list[dict], bool, str | None]:
     params = {"max-keys": str(MAX_KEYS)}
     if marker:
         params["marker"] = marker
@@ -59,10 +60,21 @@ def fetch_page(list_url: str, marker: str | None, timeout: int) -> tuple[list[di
         },
     )
 
+    # Certificate verification remains enabled unless --insecure is explicit.
+    ssl_context = (
+        ssl._create_unverified_context()
+        if insecure
+        else ssl.create_default_context()
+    )
+
     last_error = None
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with urllib.request.urlopen(
+                request,
+                timeout=timeout,
+                context=ssl_context,
+            ) as response:
                 if response.status != 200:
                     raise RuntimeError(f"HTTP {response.status}")
                 raw = response.read()
@@ -117,13 +129,18 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=Path("case/inventory-full.jsonl"))
     parser.add_argument("--timeout", type=int, default=60)
     parser.add_argument("--delay", type=float, default=0.5, help="Seconds between listing pages (default: 0.5)")
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="Disable TLS certificate and hostname verification (unsafe; use only when necessary)",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--resume", action="store_true", help="Resume from the last committed page")
     mode.add_argument("--restart", action="store_true", help="Start from page 1, replacing this output file")
     args = parser.parse_args()
-
-    if not args.list_url.startswith("https://"):
-        parser.error("--list-url must use HTTPS")
+# It should accept http too
+    if not args.list_url.startswith(("https://", "http://")):
+        parser.error("--list-url must use HTTP or HTTPS")
     if args.delay < 0:
         parser.error("--delay cannot be negative")
 
@@ -171,12 +188,13 @@ def main() -> int:
     print(f"Mode             : {'resume' if args.resume else 'fresh start'}")
     print("Downloads        : DISABLED")
     print(f"Page delay       : {args.delay}s")
+    print(f"TLS verification : {"DISABLED (--insecure)" if args.insecure else "enabled"}")
     print("")
 
     try:
         with output.open("ab") as f:
             while True:
-                page, truncated, next_marker = fetch_page(args.list_url, marker, args.timeout)
+                page, truncated, next_marker = fetch_page(args.list_url, marker, args.timeout, args.insecure)
                 if not page and truncated:
                     raise RuntimeError("Server reports more pages but returned an empty page")
 

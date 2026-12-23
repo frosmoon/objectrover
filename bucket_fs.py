@@ -9,11 +9,15 @@ Keys: TAB completes commands and paths, UP/DOWN and history work,
 """
 import argparse
 import atexit
+import hashlib
+import mimetypes
 import os
+import re
 import shlex
 import shutil
 import sqlite3
 import sys
+from collections import deque
 from pathlib import Path
 
 # The downloader lives next to this file; bucket_fs uses it as a library for "get".
@@ -28,20 +32,30 @@ except ImportError:  # Windows: pip install pyreadline3
 HISTFILE = os.path.expanduser("~/.bucket_fs_history")
 HI = "\U0010ffff"  # upper bound for "starts with" range queries
 TREE_MAX = 200     # max children shown per directory by tree
-COMMANDS = ["cd", "clear", "du", "exit", "ext", "find", "get", "help", "history",
-            "largest", "ls", "pwd", "stat", "tree"]
+COMMANDS = ["cat", "cd", "clear", "du", "exit", "ext", "file", "find", "get", "grep", "head",
+            "help", "history", "largest", "less", "ls", "pwd", "sha256sum", "stat", "strings",
+            "tail", "tree", "wc"]
 HELP = """\
 ls [-lh] [PATH]          List directory (-l long, -h human sizes)
 cd [PATH|-|~]            Change directory (.., absolute paths, '-' = previous)
 pwd                      Print virtual path
 find [PATH] [TEXT]       Find descendant paths; optional substring filter
 tree [-L N] [PATH]       Tree view, N levels deep (default 3)
-du [-h] [PATH]           Size of each subdirectory plus total
+du [-ahs] [-d N] [PATH]  Disk usage: -a files, -s summary, -d max depth
 largest [N] [PATH]       N largest objects under PATH (default 20)
 ext EXT [PATH]           Objects with extension EXT under PATH
 stat PATH                Object or directory metadata
 get [PATH...]            Download files/dirs into --out (no PATH = current dir; resumable)
 get --all                Download the whole bucket (explicit)
+cat [-n|-b] [-s] PATH... [-y]  Print text files; -y auto-downloads missing files
+head [-n N] PATH... [-y]       First N lines (default 10)
+tail [-n N] PATH... [-y]       Last N lines (default 10)
+wc [-lwc] PATH... [-y]          Count lines, words, bytes
+file PATH... [-y]                Identify file types using content and metadata
+grep [-EinFclr] PATTERN PATH... [-y]  Search text files; -r enables directory recursion
+sha256sum PATH... [-y]             SHA-256 checksums
+strings [-n N] PATH... [-y]         Extract printable strings (default min length 4)
+less PATH [-y]                     Page through a text file using the system pager
 history                  Command history
 clear                    Clear screen
 help                     This help
@@ -140,19 +154,41 @@ def tree(db, p, max_depth):
     walk(p, "", 1)
 
 
-def du(db, p, hum):
-    fmt = human if hum else (lambda x: f"{x:,}")
-    total = file_bytes = 0
-    for name, kind, _, size in entries(db, p):
-        total += size
-        if kind == "dir":
-            child = f"{p}/{name}" if p else name
-            print(f"{fmt(size):>12}  /{child}/")
+def du(db, p, human_sizes=False, all_files=False, summary=False, max_depth=1):
+    """Inventory-based disk usage. No remote object contents are fetched."""
+    fmt = human if human_sizes else (lambda x: f"{x:,}")
+    root = p
+    if summary:
+        row = db.execute("SELECT recursive_bytes FROM directories WHERE path=?", (root,)).fetchone() if root else None
+        if row:
+            total = row[0] or 0
+        elif root:
+            total = sum((r[0] or 0) for r in db.execute(
+                "SELECT size FROM objects WHERE parent_dir=? AND is_dir_marker=0", (root,)))
         else:
-            file_bytes += size
-    if file_bytes:
-        print(f"{fmt(file_bytes):>12}  (files directly in /{p})")
-    print(f"{fmt(total):>12}  total /{p}")
+            total = db.execute("SELECT COALESCE(SUM(size),0) FROM objects WHERE is_dir_marker=0").fetchone()[0]
+        display_path = f"/{root}/" if root else "/"
+        print(f"{fmt(total):>12}  {display_path}")
+        return
+
+    def walk(path, depth):
+        # Print direct files only with -a; directory sizes are recursive totals from the index.
+        rows = entries(db, path)
+        for name, kind, _, size in rows:
+            child = f"{path}/{name}" if path else name
+            if kind == "dir":
+                print(f"{fmt(size):>12}  /{child}/")
+                if depth < max_depth:
+                    walk(child, depth + 1)
+            elif all_files:
+                print(f"{fmt(size):>12}  /{child}")
+    walk(root, 1)
+    if root:
+        row = db.execute("SELECT recursive_bytes FROM directories WHERE path=?", (root,)).fetchone()
+        total = row[0] if row else 0
+    else:
+        total = db.execute("SELECT COALESCE(SUM(size),0) FROM objects WHERE is_dir_marker=0").fetchone()[0]
+    print(f"{fmt(total or 0):>12}  total /{root}")
 
 
 def find(db, p, needle):
@@ -329,6 +365,379 @@ def cmd_get(db, state, v):
         print(f"  FAILED {f['key']}: {f.get('error')}")
 
 
+# Content commands deliberately operate on downloaded copies only. They never execute objects.
+TEXT_LIMIT = 16 * 1024 * 1024
+
+
+def _local_object_path(state, key):
+    root = Path(state["dl"]["out"]).expanduser().resolve()
+    target = (root / key).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        raise ValueError("refusing a path outside the downloads directory")
+    return target
+
+
+def _ensure_local(db, state, key, auto_yes=False):
+    row = db.execute("SELECT 1 FROM objects WHERE key=? AND is_dir_marker=0", (key,)).fetchone()
+    if row is None:
+        print(f"{key}: not a file in this inventory snapshot")
+        return None
+    try:
+        local = _local_object_path(state, key)
+    except ValueError as exc:
+        print(f"{key}: {exc}")
+        return None
+    if local.is_file():
+        return local
+    if not auto_yes:
+        try:
+            answer = input(f"{key} is not downloaded. Download it? [y/N]: ")
+        except (EOFError, KeyboardInterrupt):
+            print("\nCancelled.")
+            return None
+        if answer.strip().lower() not in ("y", "yes"):
+            print("Cancelled.")
+            return None
+    print(f"Downloading {key} ...")
+    cmd_get(db, state, [key])
+    if not local.is_file():
+        print(f"{key}: download did not produce the expected local file")
+        return None
+    return local
+
+
+def _resolve_files(db, arg, cwd, recursive=False):
+    """Resolve an inventory file or directory to object keys."""
+    path = norm(arg, cwd)
+    row = db.execute("SELECT key FROM objects WHERE key=? AND is_dir_marker=0", (path,)).fetchone()
+    if row:
+        return [path]
+    if not exists_dir(db, path):
+        return []
+    if recursive:
+        lo, hi = bounds(path + "/" if path else "")
+        return [r[0] for r in db.execute(
+            "SELECT key FROM objects WHERE is_dir_marker=0 AND key>=? AND key<? ORDER BY key", (lo, hi))]
+    return [r[0] for r in db.execute(
+        "SELECT key FROM objects WHERE is_dir_marker=0 AND parent_dir=? ORDER BY key", (path,))]
+
+
+def _read_text(path, limit=TEXT_LIMIT):
+    size = path.stat().st_size
+    if size > limit:
+        raise ValueError(f"file is {human(size)}; text operation limit is {human(limit)}")
+    data = path.read_bytes()
+    if b"\x00" in data:
+        raise ValueError("binary content detected")
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError("not valid UTF-8 text") from exc
+
+
+def _parse_file_args(args):
+    auto_yes = "-y" in args
+    return [x for x in args if x != "-y"], auto_yes
+
+
+def cmd_cat(db, state, args):
+    """Print one or more downloaded text objects; supports common cat flags."""
+    opts = {"n": False, "b": False, "s": False}
+    paths, auto_yes = [], "-y" in args
+    for arg in args:
+        if arg == "-y":
+            continue
+        if arg.startswith("-") and arg != "-":
+            for flag in arg[1:]:
+                if flag in opts:
+                    opts[flag] = True
+                elif flag in ("A", "v"):
+                    print(f"cat: -{flag} is not implemented")
+                    return
+                else:
+                    print(f"cat: unsupported option -{flag}")
+                    return
+        else:
+            paths.append(arg)
+    if not paths:
+        print("Usage: cat [-n|-b] [-s] PATH... [-y]")
+        return
+    line_no = 0
+    for arg in paths:
+        key = norm(arg, state["cwd"])
+        local = _ensure_local(db, state, key, auto_yes)
+        if local is None:
+            continue
+        try:
+            text = _read_text(local, 1024 * 1024)
+        except (OSError, ValueError) as exc:
+            print(f"cat: {key}: {exc}")
+            continue
+        blank = False
+        for line in text.splitlines(keepends=True):
+            is_blank = not line.strip()
+            if opts["s"] and is_blank and blank:
+                continue
+            if opts["b"]:
+                if not is_blank:
+                    line_no += 1
+                    print(f"{line_no:6}\t", end="")
+            elif opts["n"]:
+                line_no += 1
+                print(f"{line_no:6}\t", end="")
+            sys.stdout.write(line)
+            if line and not line.endswith("\n"):
+                print()
+            blank = is_blank
+
+
+def _line_command(db, state, cmd, args):
+    n, paths, auto_yes = 10, [], "-y" in args
+    i = 0
+    while i < len(args):
+        x = args[i]
+        if x == "-y":
+            i += 1
+        elif x in ("-n", "--lines"):
+            if i + 1 >= len(args):
+                print(f"{cmd}: -n requires a number")
+                return
+            n = int(args[i + 1]); i += 2
+        elif x.startswith("-") and x[1:].isdigit():
+            n = int(x[1:]); i += 1
+        elif x.startswith("-"):
+            print(f"{cmd}: unsupported option {x}"); return
+        else:
+            paths.append(x); i += 1
+    if n < 0 or not paths:
+        print(f"Usage: {cmd} [-n N] PATH... [-y]")
+        return
+    for arg in paths:
+        key = norm(arg, state["cwd"])
+        local = _ensure_local(db, state, key, auto_yes)
+        if local is None:
+            continue
+        try:
+            with local.open("rb") as probe:
+                if b"\x00" in probe.read(8192):
+                    raise ValueError("binary content detected")
+            with local.open("r", encoding="utf-8-sig", newline="") as fh:
+                if cmd == "head":
+                    for _, line in zip(range(n), fh):
+                        sys.stdout.write(line)
+                else:
+                    for line in deque(fh, maxlen=n):
+                        sys.stdout.write(line)
+        except (UnicodeDecodeError, ValueError) as exc:
+            print(f"{cmd}: {key}: {exc if isinstance(exc, ValueError) else 'not valid UTF-8 text'}")
+        except OSError as exc:
+            print(f"{cmd}: {key}: {exc}")
+
+
+def cmd_wc(db, state, args):
+    opts, auto_yes = _parse_file_args(args)
+    modes = {"l": "lines", "w": "words", "c": "bytes"}
+    selected = set("lwc")
+    paths = []
+    for x in opts:
+        if x.startswith("-") and x != "-":
+            selected = set(x[1:])
+            if not selected or not selected <= set(modes):
+                print("wc: supported options are -l, -w, -c (combinable)"); return
+        else:
+            paths.append(x)
+    if not paths:
+        print("Usage: wc [-lwc] PATH... [-y]"); return
+    totals = [0, 0, 0]
+    successful = 0
+    for arg in paths:
+        key = norm(arg, state["cwd"])
+        local = _ensure_local(db, state, key, auto_yes)
+        if local is None: continue
+        lines = words = byte_count = 0
+        carry = b""
+        try:
+            with local.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    byte_count += len(chunk)
+                    lines += chunk.count(b"\n")
+                    parts = (carry + chunk).split()
+                    if (carry + chunk) and not (carry + chunk)[-1:].isspace():
+                        carry = parts.pop() if parts else carry + chunk
+                    else:
+                        carry = b""
+                    words += len(parts)
+                if carry: words += 1
+        except OSError as exc:
+            print(f"wc: {key}: {exc}"); continue
+        values = [lines, words, byte_count]
+        totals = [a + b for a, b in zip(totals, values)]
+        successful += 1
+        print(" ".join(f"{values[i]:8,}" for i, k in enumerate("lwc") if k in selected) + f" {key}")
+    if successful > 1:
+        print(" ".join(f"{totals[i]:8,}" for i, k in enumerate("lwc") if k in selected) + " total")
+
+
+def _identify_file(path, key):
+    with path.open("rb") as fh:
+        sample = fh.read(8192)
+    signatures = [
+        (b"\x7fELF", "ELF executable"), (b"MZ", "DOS/Windows executable"),
+        (b"PK\x03\x04", "ZIP archive"), (b"\x1f\x8b", "gzip compressed data"),
+        (b"%PDF-", "PDF document"), (b"\x89PNG\r\n\x1a\n", "PNG image"),
+        (b"GIF87a", "GIF image"), (b"GIF89a", "GIF image"),
+        (b"\xff\xd8\xff", "JPEG image"), (b"SQLite format 3\x00", "SQLite database"),
+    ]
+    for sig, label in signatures:
+        if sample.startswith(sig): return label
+    if b"\x00" not in sample:
+        try:
+            sample.decode("utf-8")
+            return "UTF-8 text"
+        except UnicodeDecodeError:
+            pass
+    guessed, _ = mimetypes.guess_type(key)
+    return guessed or "data"
+
+
+def cmd_file(db, state, args):
+    paths, auto_yes = _parse_file_args(args)
+    if not paths:
+        print("Usage: file PATH... [-y]"); return
+    for arg in paths:
+        key = norm(arg, state["cwd"])
+        local = _ensure_local(db, state, key, auto_yes)
+        if local is None: continue
+        try: print(f"{key}: {_identify_file(local, key)}")
+        except OSError as exc: print(f"file: {key}: {exc}")
+
+
+def cmd_sha256sum(db, state, args):
+    paths, auto_yes = _parse_file_args(args)
+    if not paths:
+        print("Usage: sha256sum PATH... [-y]"); return
+    for arg in paths:
+        key = norm(arg, state["cwd"])
+        local = _ensure_local(db, state, key, auto_yes)
+        if local is None: continue
+        digest = hashlib.sha256()
+        try:
+            with local.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""): digest.update(chunk)
+            print(f"{digest.hexdigest()}  {key}")
+        except OSError as exc: print(f"sha256sum: {key}: {exc}")
+
+
+def cmd_strings(db, state, args):
+    opts, auto_yes = _parse_file_args(args)
+    min_len, paths = 4, []
+    i = 0
+    while i < len(opts):
+        if opts[i] == "-n" and i + 1 < len(opts):
+            min_len = int(opts[i + 1]); i += 2
+        elif opts[i].startswith("-"):
+            print(f"strings: unsupported option {opts[i]}"); return
+        else:
+            paths.append(opts[i]); i += 1
+    if min_len < 1 or not paths:
+        print("Usage: strings [-n N] PATH... [-y]"); return
+    printable = re.compile(rb"[ -~]+")
+    for arg in paths:
+        key = norm(arg, state["cwd"])
+        local = _ensure_local(db, state, key, auto_yes)
+        if local is None: continue
+        carry = b""
+        try:
+            with local.open("rb") as fh:
+                while True:
+                    chunk = fh.read(1024 * 1024)
+                    data = carry + chunk
+                    matches = list(printable.finditer(data))
+                    carry = b""
+                    for match in matches:
+                        value = match.group()
+                        if chunk and match.end() == len(data):
+                            carry = value
+                        elif len(value) >= min_len:
+                            print(value.decode("ascii", errors="replace"))
+                    if not chunk:
+                        break
+                if len(carry) >= min_len:
+                    print(carry.decode("ascii", errors="replace"))
+        except OSError as exc: print(f"strings: {key}: {exc}")
+
+
+def cmd_grep(db, state, args):
+    ignore_case = count_only = names_only = line_numbers = fixed = recursive = False
+    auto_yes = "-y" in args
+    tokens = [x for x in args if x != "-y"]
+    paths, pattern_text, i = [], None, 0
+    while i < len(tokens):
+        x = tokens[i]
+        if x.startswith("-") and x != "-":
+            for flag in x[1:]:
+                if flag == "i": ignore_case = True
+                elif flag == "n": line_numbers = True
+                elif flag == "c": count_only = True
+                elif flag == "l": names_only = True
+                elif flag == "F": fixed = True
+                elif flag in ("E",): pass
+                elif flag == "r": recursive = True
+                else: print(f"grep: unsupported option -{flag}"); return
+            i += 1
+        else:
+            pattern_text = x; i += 1; break
+    if pattern_text is None or i >= len(tokens):
+        print("Usage: grep [-EinFclr] PATTERN PATH... [-y]"); return
+    paths = tokens[i:]
+    try:
+        flags = re.IGNORECASE if ignore_case else 0
+        pattern = re.compile(re.escape(pattern_text) if fixed else pattern_text, flags)
+    except re.error as exc:
+        print(f"grep: invalid pattern: {exc}"); return
+    for arg in paths:
+        keys = _resolve_files(db, arg, state["cwd"], recursive=recursive)
+        if not keys:
+            print(f"grep: {arg}: no matching file or directory"); continue
+        if exists_dir(db, norm(arg, state["cwd"])) and not recursive:
+            print(f"grep: {arg}: is a directory (use -r)"); continue
+        for key in keys:
+            local = _ensure_local(db, state, key, auto_yes)
+            if local is None: continue
+            found, count = False, 0
+            try:
+                with local.open("r", encoding="utf-8-sig", errors="strict") as fh:
+                    for number, line in enumerate(fh, 1):
+                        if "\x00" in line: raise ValueError("binary content")
+                        if pattern.search(line):
+                            found = True; count += 1
+                            if not count_only and not names_only:
+                                prefix = f"{key}:" if len(keys) > 1 or len(paths) > 1 else ""
+                                if line_numbers: prefix += f"{number}:"
+                                print(prefix + line.rstrip("\n"))
+                if names_only and found: print(key)
+                elif count_only: print(f"{key}:{count}")
+            except (UnicodeDecodeError, ValueError):
+                print(f"grep: {key}: binary or non-UTF-8 file; skipped")
+            except OSError as exc: print(f"grep: {key}: {exc}")
+
+
+def cmd_less(db, state, args):
+    paths, auto_yes = _parse_file_args(args)
+    if len(paths) != 1:
+        print("Usage: less PATH [-y]"); return
+    key = norm(paths[0], state["cwd"])
+    local = _ensure_local(db, state, key, auto_yes)
+    if local is None: return
+    try:
+        text = _read_text(local)
+        import pydoc
+        pydoc.pager(text)
+    except (OSError, ValueError) as exc:
+        print(f"less: {key}: {exc}")
+
 def run(db, state, a):
     """Execute one command. Returns False when the shell should exit."""
     cmd, *v = a
@@ -377,10 +786,31 @@ def run(db, state, a):
             print("/" + p)
             tree(db, p, depth)
     elif cmd == "du":
-        ops = [x for x in v if x != "-h"]
-        p = resolve_dir(db, ops[0] if ops else None, cwd, "du")
-        if p is not None:
-            du(db, p, "-h" in v)
+        human_sizes = "-h" in v
+        all_files = "-a" in v
+        summary = "-s" in v
+        depth, ops, i = 1, [], 0
+        while i < len(v):
+            if v[i] == "-d" and i + 1 < len(v):
+                depth = int(v[i + 1]); i += 2
+            elif v[i].startswith("-") and not v[i].startswith("--"):
+                flags = v[i][1:]
+                if not flags or any(flag not in "has" for flag in flags):
+                    print(f"du: unsupported option {v[i]}"); return True
+                human_sizes = human_sizes or "h" in flags
+                all_files = all_files or "a" in flags
+                summary = summary or "s" in flags
+                i += 1
+            elif v[i].startswith("--"):
+                print(f"du: unsupported option {v[i]}"); return True
+            else:
+                ops.append(v[i]); i += 1
+        if depth < 1:
+            print("du: depth must be >= 1")
+        else:
+            p = resolve_dir(db, ops[0] if ops else None, cwd, "du")
+            if p is not None:
+                du(db, p, human_sizes, all_files, summary, depth)
     elif cmd == "largest":
         n, ops = 20, v
         if v and v[0].isdigit():
@@ -408,6 +838,22 @@ def run(db, state, a):
                 print(f"{i:5}  {readline.get_history_item(i)}")
     elif cmd == "get":
         cmd_get(db, state, v)
+    elif cmd == "cat":
+        cmd_cat(db, state, v)
+    elif cmd in ("head", "tail"):
+        _line_command(db, state, cmd, v)
+    elif cmd == "wc":
+        cmd_wc(db, state, v)
+    elif cmd == "file":
+        cmd_file(db, state, v)
+    elif cmd == "grep":
+        cmd_grep(db, state, v)
+    elif cmd == "sha256sum":
+        cmd_sha256sum(db, state, v)
+    elif cmd == "strings":
+        cmd_strings(db, state, v)
+    elif cmd == "less":
+        cmd_less(db, state, v)
     elif cmd == "clear":
         print("\033[2J\033[H", end="")
     else:
@@ -439,7 +885,7 @@ def main():
         "retries": args.retries, "timeout": args.timeout, "allow_http": args.allow_http}}
     if readline is not None:
         setup_readline(db, state)
-    print("Remote inventory browser (read-only; no network/downloads)")
+    print("Remote inventory browser (read-only inventory; content commands download on demand)")
     print("Source:", meta.get("source_path", "unknown"))
     print("Indexed JSONL lines:", meta.get("line_number", "unknown"))
     print("TAB completes, Ctrl+C / Ctrl+D / 'exit' quits. Type 'help' for commands.")

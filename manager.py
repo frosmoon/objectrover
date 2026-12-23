@@ -33,6 +33,16 @@ SCRIPTS = {
     "parse_manifests": "parse_manifests.py",
 }
 
+
+def normalize_script(value: str) -> str:
+    """Accept either a script key or its filename (with .py)."""
+    key = value[:-3] if value.endswith(".py") else value
+    if key not in SCRIPTS:
+        raise argparse.ArgumentTypeError(
+            f"unknown script {value!r}; choose from: {', '.join(sorted(SCRIPTS))}"
+        )
+    return key
+
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
@@ -204,7 +214,12 @@ def status(args: argparse.Namespace) -> None:
 
 
 def has_option(argv: list[str], *names: str) -> bool:
-    return any(arg == name or any(arg.startswith(name + "=") for name in names) for arg in argv)
+    """Return True when argv contains any option in names."""
+    return any(
+        arg == name or arg.startswith(name + "=")
+        for arg in argv
+        for name in names
+    )
 
 
 def make_command(script_key: str, workspace: Path, cfg: dict[str, Any],
@@ -328,7 +343,9 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="Run an existing script inside a CDN workspace")
     run.add_argument("project", type=valid_name)
     run.add_argument("cdn", type=valid_name)
-    run.add_argument("script", choices=sorted(SCRIPTS))
+    run.add_argument("script", type=normalize_script,
+                     metavar="SCRIPT",
+                     help="Script key or filename (e.g. bucket_fs or bucket_fs.py)")
     run.add_argument("script_args", nargs=argparse.REMAINDER,
                      help="Arguments passed unchanged to the selected script")
     run.set_defaults(func=run_script)
