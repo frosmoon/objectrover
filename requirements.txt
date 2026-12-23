@@ -1,0 +1,2 @@
+# Runtime uses only the Python standard library.
+# Optional features: pip install '.[test]' or '.[bundles]'.

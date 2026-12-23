@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "object-storage-investigation-toolkit"
+version = "0.1.0"
+description = "Offline inventory, metadata inspection, and explicitly selected object downloads"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7.4,<9"]
+bundles = ["UnityPy>=1.10"]
+
+[project.scripts]
+bucket-inventory = "object_storage_toolkit.bucket_inventory:main"
+build-index = "object_storage_toolkit.build_index:main"
+bucket-fs = "object_storage_toolkit.bucket_fs:main"
+selective-bucket-download = "object_storage_toolkit.selective_bucket_download:main"
+cdn-mirror = "object_storage_toolkit.cdn_mirror:main"
+bucket-stats = "object_storage_toolkit.bucket_stats:main"
+object-storage-manager = "object_storage_toolkit.manager:main"
+parse-manifests = "object_storage_toolkit.parse_manifests:main"
+inspect-bundles = "object_storage_toolkit.inspect_bundles:main"
+
+[tool.setuptools]
+packages = ["object_storage_toolkit"]
+py-modules = [
+  "bucket_inventory", "build_index", "bucket_fs", "selective_bucket_download",
+  "cdn_mirror", "bucket_stats", "manager", "parse_manifests", "inspect_bundles",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

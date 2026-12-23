@@ -1,1 +1,35 @@
+# Investigation workspaces and their contents are local, potentially sensitive data.
 projects/
+*/projects/
+*.jsonl
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+downloads/
+bucket-download/
+bucket-mirror/
+*-mirror/
+*.part
+*.log
+*.state.json
+
+# Python/build/test artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+
+# Local secrets and editor files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.idea/
+.vscode/
