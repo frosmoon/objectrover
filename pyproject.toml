@@ -3,12 +3,12 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "object-storage-investigation-toolkit"
+name = "objectrover"
 version = "0.1.0"
 description = "Inventory, inspect, index, and selectively download authorized object storage"
 readme = "README.md"
 requires-python = ">=3.10"
-license = "GPL-3.0-or-later"
+license = "LGPL-3.0-or-later"
 license-files = ["LICENSE"]
 dependencies = []
 classifiers = [
@@ -27,7 +27,10 @@ classifiers = [
 ]
 
 [project.urls]
-Project = "https://pypi.org/project/object-storage-investigation-toolkit/"
+Project = "https://github.com/frosmoon/objectrover"
+Repository = "https://github.com/frosmoon/objectrover"
+Documentation = "https://github.com/frosmoon/objectrover/blob/main/README.md"
+Issues = "https://github.com/frosmoon/objectrover/issues"
 
 [project.optional-dependencies]
 bundles = ["UnityPy>=1.10"]
@@ -35,6 +38,8 @@ test = ["pytest>=7.4,<10"]
 dev = ["pytest>=7.4,<10", "build>=1.2", "twine>=5", "ruff>=0.6"]
 
 [project.scripts]
+objectrover = "object_storage_toolkit.cli:main"
+# Backward-compatible alias; objectrover is the canonical command.
 awsfs = "object_storage_toolkit.cli:main"
 bucket-inventory = "object_storage_toolkit.bucket_inventory:main"
 build-index = "object_storage_toolkit.build_index:main"

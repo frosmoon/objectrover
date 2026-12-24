@@ -2,6 +2,7 @@
 projects/
 */projects/
 case/
+case-*/
 *.jsonl
 *.sqlite3
 *.sqlite3-shm

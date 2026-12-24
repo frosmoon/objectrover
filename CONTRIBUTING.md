@@ -4,7 +4,7 @@ Contributions to the toolkit are welcome. Use GitHub or Forgejo issues for bugs 
 
 ## License and provenance
 
-The project intends to keep its official core under **GNU GPL version 3 or later**. By submitting a contribution, you confirm that you have the right to submit it and agree that the contribution may be distributed under GPL-3.0-or-later. Do not submit code, documentation, assets, or samples copied from sources whose terms do not allow that distribution. Do not include credentials, investigation workspaces, inventories, databases, downloaded objects, or malware samples.
+The project intends to keep its official core under **GNU LGPL version 3 or later**. By submitting a contribution, you confirm that you have the right to submit it and agree that the contribution may be distributed under LGPL-3.0-or-later. Do not submit code, documentation, assets, or samples copied from sources whose terms do not allow that distribution. Do not include credentials, investigation workspaces, inventories, databases, downloaded objects, or malware samples.
 
 No separate contributor license agreement is currently required. Maintainers should review provenance and license compatibility before merging contributions, especially new third-party dependencies and bundled assets.
 

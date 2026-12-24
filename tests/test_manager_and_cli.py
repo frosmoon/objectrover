@@ -109,13 +109,14 @@ def test_unified_manager_help_has_no_duplicate_subcommand(command, capsys):
         cli.main([command, "--help"])
     output = capsys.readouterr().out.lower()
     assert exc.value.code == 0
-    assert f"awsfs {command} {command}" not in output
+    assert f"objectrover {command} {command}" not in output
     assert "usage:" in output
 
 
 def test_unified_cli_version_and_unknown_command(capsys):
     assert cli.main(["--version"]) == 0
-    assert "0.1.0" in capsys.readouterr().out
+    version = capsys.readouterr().out
+    assert "objectrover 0.1.0" in version
     with pytest.raises(SystemExit) as exc:
         cli.main(["missing"])
     assert exc.value.code == 2

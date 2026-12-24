@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-"""Unified CLI for the Object Storage Investigation Toolkit."""
+"""Unified CLI for ObjectRover."""
 
 import importlib
 import sys
@@ -29,10 +29,10 @@ COMMANDS = {
 def show_help() -> None:
     print(
         """
-Object Storage Investigation Toolkit
+ObjectRover — Object Storage Investigation Toolkit
 
 Usage:
-    awsfs <command> [options]
+    objectrover <command> [options]
 
 Commands:
     inventory       Create a bucket inventory
@@ -52,7 +52,7 @@ Options:
     -h, --help      Show this help message
     --version       Show the installed version
 
-Use 'awsfs <command> --help' for command-specific options.
+Use 'objectrover <command> --help' for command-specific options.
 """
     )
 
@@ -64,14 +64,14 @@ def main(argv: list[str] | None = None) -> int:
         show_help()
         return 0
     if args[0] in ("-V", "--version"):
-        print(f"awsfs {__version__}")
+        print(f"objectrover {__version__}")
         return 0
 
     command = args.pop(0)
 
     if command not in COMMANDS:
-        print(f"awsfs: unknown command '{command}'", file=sys.stderr)
-        print("Run 'awsfs --help' for available commands.", file=sys.stderr)
+        print(f"objectrover: unknown command '{command}'", file=sys.stderr)
+        print("Run 'objectrover --help' for available commands.", file=sys.stderr)
         raise SystemExit(2)
 
     module_name, _ = COMMANDS[command]
@@ -80,10 +80,12 @@ def main(argv: list[str] | None = None) -> int:
 
     # Manager already dispatches these four root commands. Keep its original
     # argv shape and set the program name to avoid output like
-    # "awsfs project project" in argparse help.
+    # "objectrover project project" in argparse help.
     manager_command = command in {"project", "cdn", "status", "run"}
     old_argv = sys.argv
-    sys.argv = ["awsfs", command, *args] if manager_command else [f"awsfs {command}", *args]
+    sys.argv = (
+        ["objectrover", command, *args] if manager_command else [f"objectrover {command}", *args]
+    )
     try:
         result = module.main()
     finally:
