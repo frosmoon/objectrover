@@ -10,6 +10,14 @@ python bucket_fs.py --db ./private/index/inventory.sqlite3 --out ./private/downl
 
 The browser supports `ls`, `cd`, `pwd`, `tree`, `find`, `stat`, `du`, `largest`, `ext`, `get`, `cat`, `head`, `tail`, `wc`, `file`, `grep`, `sha256sum`, `strings`, `less`, `history`, `clear`, `help`, and `exit`. See [commands.md](commands.md) for arguments.
 
+## Browse live without object downloads
+
+```sh
+objectrover fs --host storage.example:9443 --out ./case/downloads
+```
+
+The host form defaults to HTTPS. Add `--allow-http` for a plain HTTP listing endpoint, or `--insecure` to explicitly disable TLS verification. Live mode only sends paginated S3-compatible listing requests. It does not write `--out`, build an inventory, or fetch object contents. Its commands are `ls`, `cd`, `pwd`, `tree`, `find`, `stat`, `help`, `clear`, and `exit`.
+
 ## Selective transfer
 
 ```sh

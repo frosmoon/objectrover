@@ -62,13 +62,21 @@ objectrover index --inventory ./case/inventory.jsonl --out ./case/index
 
 ### Browse and inspect statistics
 
-`fs` opens a local SQLite index. Metadata commands are offline; `get` and content commands may download after an explicit command or confirmation.
+`fs` can browse an existing SQLite index or list a bucket live. Live mode requests only S3-compatible listing metadata; it never downloads object contents and does not create an inventory, index, or output directory.
 
 ```sh
 objectrover fs --db ./case/index/inventory.sqlite3 --out ./case/downloads
 ```
 
-Inside the browser, type `help` for `ls`, `cd`, `pwd`, `tree`, `find`, `stat`, `du`, `get`, `cat`, `head`, `tail`, `wc`, `file`, `grep`, `sha256sum`, `strings`, `less`, `largest`, `ext`, `history`, `clear`, and `exit`.
+For live, metadata-only browsing, pass the bucket listing endpoint. A host without a scheme uses HTTPS by default:
+
+```sh
+objectrover fs --host storage.example:9443 --out ./case/downloads
+```
+
+Use `--allow-http` only for an endpoint that serves plain HTTP, or `--insecure` only when you intentionally need to skip HTTPS certificate checks. In live mode, `--out` is accepted for command-line consistency but is not created or written. Live `help` lists `ls`, `cd`, `pwd`, `tree`, `find`, `stat`, `clear`, and `exit`. Other filesystem commands remain available with `--db`; those commands may read local downloads or explicitly request a download.
+
+Indexed mode supports `ls`, `cd`, `pwd`, `tree`, `find`, `stat`, `du`, `get`, `cat`, `head`, `tail`, `wc`, `file`, `grep`, `sha256sum`, `strings`, `less`, `largest`, `ext`, `history`, `clear`, and `exit`.
 
 `stats` makes listing requests and prints page, object, and byte totals. Specify the listing URL; the placeholder default is deliberately not a live service.
 

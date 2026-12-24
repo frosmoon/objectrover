@@ -14,6 +14,8 @@ Archives and downloaded bundles are never extracted automatically. Treat all dow
 
 Selective downloads require HTTPS unless `--allow-http` is set. Inventory listing accepts HTTP and HTTPS for compatibility. `bucket_inventory.py --insecure` disables certificate and hostname verification. Use explicit, authorized endpoints. The tools do not intentionally attach credentials, but endpoint URLs can contain sensitive query parameters; avoid logging or publishing such URLs. The legacy `cdn_mirror.py` performs a full mirror after invocation and should be used only when that entire transfer is intended.
 
+`objectrover fs --host HOST` is a live, read-only browser for S3-compatible ListObjectsV2 endpoints that allow unauthenticated listing. It requests listing metadata with a delimiter and does not fetch object bodies or write the `--out` path. It does not sign AWS requests or supply credentials; private endpoints requiring authentication are unsupported in live mode.
+
 The downloader has connection timeouts, retries, bounded worker count, and streamed writes. It does not impose a universal maximum object size unless `--max-bytes` is set for the selected set. Redirect behavior follows Python's standard urllib handling; this toolkit does not implement a custom redirect allowlist.
 
 ## Local state

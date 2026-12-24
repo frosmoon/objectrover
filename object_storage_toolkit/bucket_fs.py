@@ -1019,10 +1019,9 @@ def run(db, state, a):
 
 
 def main():
-    ap = argparse.ArgumentParser(
-        description="Browse a remote bucket inventory as a virtual filesystem"
-    )
+    ap = argparse.ArgumentParser(description="Browse an indexed inventory or a live bucket listing")
     ap.add_argument("--db", default="case/index/inventory.sqlite3")
+    ap.add_argument("--host", help="browse a bucket live using its S3-compatible listing endpoint")
     ap.add_argument("--base-url", default=sbd.DEFAULT_BASE_URL)
     ap.add_argument("--out", default="bucket-download", help="where get puts files")
     ap.add_argument("--workers", type=int, default=3)
@@ -1031,6 +1030,16 @@ def main():
     ap.add_argument("--allow-http", action="store_true")
     ap.add_argument("--insecure", action="store_true", help="disable TLS verification for HTTPS")
     args = ap.parse_args()
+    if args.host:
+        from .live_fs import main as live_main
+
+        return live_main(
+            args.host,
+            timeout=args.timeout,
+            retries=args.retries,
+            allow_http=args.allow_http,
+            insecure=args.insecure,
+        )
     db = None
     try:
         db_path = Path(args.db).expanduser().resolve()
