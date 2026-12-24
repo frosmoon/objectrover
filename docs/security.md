@@ -18,4 +18,4 @@ The downloader has connection timeouts, retries, bounded worker count, and strea
 
 ## Local state
 
-Project configs, inventories, SQLite indexes, download manifests, and downloaded objects can reveal targets or investigation findings. Keep them out of Git. `.gitignore` covers common workspace and generated-data paths, but inspect `git status` before every publication. This repository has prior committed investigation data; removing files from the current index does not erase them from Git history. History cleanup and review are required before making that history public.
+Project configs, inventories, SQLite indexes, download manifests, and downloaded objects can reveal targets or investigation findings. Keep them out of Git. `.gitignore` covers common workspace and generated-data paths, but inspect `git status` before every publication. The current tracked tree and visible commit path list had no workspace, SQLite, JSONL, or download paths at audit time. That check does not prove historical content has no sensitive text; review history before release.

@@ -26,7 +26,9 @@ def database(tmp_path):
 def test_index_counts_duplicates_markers_and_directories(database):
     conn, _ = database
     assert conn.execute("select count(*) from objects").fetchone()[0] == 3
-    assert conn.execute("select direct_objects, recursive_bytes from directories where path='docs'").fetchone() == (2, 4)
+    assert conn.execute(
+        "select direct_objects, recursive_bytes from directories where path='docs'"
+    ).fetchone() == (2, 4)
 
 
 def test_malformed_inventory_has_line_number(tmp_path):
@@ -72,7 +74,13 @@ def test_inventory_builder_follows_pages_and_commits(tmp_path, monkeypatch):
     pages = [([sbd.Obj("one", 1)], True, "one"), ([sbd.Obj("two", 2)], False, None)]
     monkeypatch.setattr(sbd, "list_page", lambda *_args: pages.pop(0))
     output = tmp_path / "inventory.jsonl"
-    result = sbd.build_inventory("https://storage.example.invalid/", output, timeout=2,
-                                 retries=0, delay=0, stop=threading.Event())
+    result = sbd.build_inventory(
+        "https://storage.example.invalid/",
+        output,
+        timeout=2,
+        retries=0,
+        delay=0,
+        stop=threading.Event(),
+    )
     assert [obj.key for obj in result] == ["one", "two"]
     assert len(output.read_text(encoding="utf-8").splitlines()) == 2

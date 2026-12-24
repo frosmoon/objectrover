@@ -14,7 +14,7 @@ The browser supports `ls`, `cd`, `pwd`, `tree`, `find`, `stat`, `du`, `largest`,
 
 ```sh
 python selective_bucket_download.py --index ./private/index/inventory.sqlite3 --path 'reports/'
-python selective_bucket_download.py --index ./private/index/inventory.sqlite3 --path 'reports/' --download
+python selective_bucket_download.py --index ./private/index/inventory.sqlite3 --path 'reports/' --download --base-url 'https://assets.example/'
 ```
 
 The first invocation previews selected objects and byte totals. Transfer requires `--download`. `--verify` checks existing local data without network access.

@@ -21,7 +21,9 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_PROJECTS = ROOT / "projects" if (ROOT / "pyproject.toml").is_file() else Path.cwd() / "projects"
+DEFAULT_PROJECTS = (
+    ROOT / "projects" if (ROOT / "pyproject.toml").is_file() else Path.cwd() / "projects"
+)
 PROJECTS = Path(os.environ.get("OBJECT_STORAGE_PROJECTS", DEFAULT_PROJECTS)).expanduser()
 CONFIG_NAME = ".cdn-project.json"
 
@@ -44,6 +46,7 @@ def normalize_script(value: str) -> str:
             f"unknown script {value!r}; choose from: {', '.join(sorted(SCRIPTS))}"
         )
     return key
+
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -123,9 +126,7 @@ def project_delete(args: argparse.Namespace) -> None:
             "to permanently remove this project's local workspace."
         )
     if args.confirm != args.project:
-        raise ManagerError(
-            f"Confirmation mismatch. Pass --confirm {args.project!r} as well."
-        )
+        raise ManagerError(f"Confirmation mismatch. Pass --confirm {args.project!r} as well.")
     shutil.rmtree(path)
     print(f"Deleted project and its local data: {args.project}")
 
@@ -169,8 +170,7 @@ def cdn_list(args: argparse.Namespace) -> None:
         except (OSError, json.JSONDecodeError):
             cfg = {}
         print(
-            f"{path.name}\tbase={cfg.get('base_url') or '-'}"
-            f"\tlisting={cfg.get('list_url') or '-'}"
+            f"{path.name}\tbase={cfg.get('base_url') or '-'}\tlisting={cfg.get('list_url') or '-'}"
         )
 
 
@@ -219,15 +219,12 @@ def status(args: argparse.Namespace) -> None:
 
 def has_option(argv: list[str], *names: str) -> bool:
     """Return True when argv contains any option in names."""
-    return any(
-        arg == name or arg.startswith(name + "=")
-        for arg in argv
-        for name in names
-    )
+    return any(arg == name or arg.startswith(name + "=") for arg in argv for name in names)
 
 
-def make_command(script_key: str, workspace: Path, cfg: dict[str, Any],
-                 supplied: list[str]) -> list[str]:
+def make_command(
+    script_key: str, workspace: Path, cfg: dict[str, Any], supplied: list[str]
+) -> list[str]:
     script = ROOT / SCRIPTS[script_key]
     # Uploaded attachments may receive a duplicate-safe " (1)" suffix.
     if not script.is_file():
@@ -259,7 +256,11 @@ def make_command(script_key: str, workspace: Path, cfg: dict[str, Any],
             args += ["--out", str(workspace / "downloads")]
 
     elif script_key == "selective_bucket_download":
-        if not has_option(args, "--index") and not has_option(args, "--inventory") and not has_option(args, "--list-url"):
+        if (
+            not has_option(args, "--index")
+            and not has_option(args, "--inventory")
+            and not has_option(args, "--list-url")
+        ):
             db = workspace / "index" / "inventory.sqlite3"
             inventory = workspace / "inventory.jsonl"
             if db.is_file():
@@ -350,11 +351,17 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="Run an existing script inside a CDN workspace")
     run.add_argument("project", type=valid_name)
     run.add_argument("cdn", type=valid_name)
-    run.add_argument("script", type=normalize_script,
-                     metavar="SCRIPT",
-                     help="Script key or filename (e.g. bucket_fs or bucket_fs.py)")
-    run.add_argument("script_args", nargs=argparse.REMAINDER,
-                     help="Arguments passed unchanged to the selected script")
+    run.add_argument(
+        "script",
+        type=normalize_script,
+        metavar="SCRIPT",
+        help="Script key or filename (e.g. bucket_fs or bucket_fs.py)",
+    )
+    run.add_argument(
+        "script_args",
+        nargs=argparse.REMAINDER,
+        help="Arguments passed unchanged to the selected script",
+    )
     run.set_defaults(func=run_script)
 
     return parser

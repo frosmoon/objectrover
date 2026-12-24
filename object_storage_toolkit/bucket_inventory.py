@@ -44,7 +44,9 @@ USER_AGENT = "authorized-bucket-inventory/1.0"
 MAX_KEYS = 1000
 
 
-def fetch_page(list_url: str, marker: str | None, timeout: int, insecure: bool = False) -> tuple[list[dict], bool, str | None]:
+def fetch_page(
+    list_url: str, marker: str | None, timeout: int, insecure: bool = False
+) -> tuple[list[dict], bool, str | None]:
     params = {"max-keys": str(MAX_KEYS)}
     if marker:
         params["marker"] = marker
@@ -61,11 +63,7 @@ def fetch_page(list_url: str, marker: str | None, timeout: int, insecure: bool =
     )
 
     # Certificate verification remains enabled unless --insecure is explicit.
-    ssl_context = (
-        ssl._create_unverified_context()
-        if insecure
-        else ssl.create_default_context()
-    )
+    ssl_context = ssl._create_unverified_context() if insecure else ssl.create_default_context()
 
     last_error = None
     for attempt in range(4):
@@ -83,7 +81,7 @@ def fetch_page(list_url: str, marker: str | None, timeout: int, insecure: bool =
             last_error = exc
             if attempt == 3:
                 raise RuntimeError(f"Listing request failed: {last_error}") from exc
-            time.sleep(min(2 ** attempt, 15) + random.random())
+            time.sleep(min(2**attempt, 15) + random.random())
 
     root = ET.fromstring(raw)
 
@@ -97,12 +95,14 @@ def fetch_page(list_url: str, marker: str | None, timeout: int, insecure: bool =
         if not key:
             continue
         size_text = value(node, "Size")
-        objects.append({
-            "key": key,
-            "size": int(size_text) if size_text else None,
-            "etag": value(node, "ETag").strip('"'),
-            "last_modified": value(node, "LastModified"),
-        })
+        objects.append(
+            {
+                "key": key,
+                "size": int(size_text) if size_text else None,
+                "etag": value(node, "ETag").strip('"'),
+                "last_modified": value(node, "LastModified"),
+            }
+        )
 
     truncated = value(root, "IsTruncated").lower() == "true"
     next_marker = value(root, "NextMarker") or None
@@ -125,10 +125,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Sequential inventory-only bucket listing; never downloads objects."
     )
-    parser.add_argument("--list-url", required=True, help="Bucket XML listing URL, not the game config URL")
+    parser.add_argument(
+        "--list-url", required=True, help="Bucket XML listing URL, not the game config URL"
+    )
     parser.add_argument("--out", type=Path, default=Path("case/inventory-full.jsonl"))
     parser.add_argument("--timeout", type=int, default=60)
-    parser.add_argument("--delay", type=float, default=0.5, help="Seconds between listing pages (default: 0.5)")
+    parser.add_argument(
+        "--delay", type=float, default=0.5, help="Seconds between listing pages (default: 0.5)"
+    )
     parser.add_argument(
         "--insecure",
         action="store_true",
@@ -136,13 +140,19 @@ def main() -> int:
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--resume", action="store_true", help="Resume from the last committed page")
-    mode.add_argument("--restart", action="store_true", help="Start from page 1, replacing this output file")
+    mode.add_argument(
+        "--restart", action="store_true", help="Start from page 1, replacing this output file"
+    )
     args = parser.parse_args()
-# It should accept http too
+    # It should accept http too
     listing_url = urllib.parse.urlsplit(args.list_url)
-    if (listing_url.scheme not in ("https", "http") or not listing_url.hostname
-            or listing_url.username is not None or listing_url.password is not None
-            or listing_url.fragment):
+    if (
+        listing_url.scheme not in ("https", "http")
+        or not listing_url.hostname
+        or listing_url.username is not None
+        or listing_url.password is not None
+        or listing_url.fragment
+    ):
         parser.error("--list-url must be an HTTP(S) URL without user information or a fragment")
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
@@ -200,7 +210,9 @@ def main() -> int:
     try:
         with output.open("ab") as f:
             while True:
-                page, truncated, next_marker = fetch_page(args.list_url, marker, args.timeout, args.insecure)
+                page, truncated, next_marker = fetch_page(
+                    args.list_url, marker, args.timeout, args.insecure
+                )
                 if not page and truncated:
                     raise RuntimeError("Server reports more pages but returned an empty page")
 
@@ -241,11 +253,17 @@ def main() -> int:
                     time.sleep(args.delay)
 
     except KeyboardInterrupt:
-        print("\nInterrupted. The last completed page is saved; resume with --resume.", file=sys.stderr)
+        print(
+            "\nInterrupted. The last completed page is saved; resume with --resume.",
+            file=sys.stderr,
+        )
         return 130
     except Exception as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
-        print("Completed pages are saved; resume with --resume after checking the error.", file=sys.stderr)
+        print(
+            "Completed pages are saved; resume with --resume after checking the error.",
+            file=sys.stderr,
+        )
         return 1
 
     print("\n=== INVENTORY COMPLETE ===")

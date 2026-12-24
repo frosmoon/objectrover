@@ -1,6 +1,7 @@
 # Investigation workspaces and their contents are local, potentially sensitive data.
 projects/
 */projects/
+case/
 *.jsonl
 *.sqlite3
 *.sqlite3-shm
@@ -12,6 +13,9 @@ bucket-mirror/
 *.part
 *.log
 *.state.json
+*.apk
+*.bundle
+*.unity3d
 
 # Python/build/test artifacts
 __pycache__/

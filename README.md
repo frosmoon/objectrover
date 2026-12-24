@@ -1,61 +1,168 @@
 # Object Storage Investigation Toolkit
 
-A Python toolkit for building searchable indexes from S3-compatible object listings, browsing those indexes, and downloading explicitly selected objects. The index and filesystem browser work offline. Downloads are opt-in in the selective downloader and prompted in the interactive browser.
+`object-storage-investigation-toolkit` is a Python command-line toolkit for listing S3-compatible object metadata, indexing inventories locally, browsing the index, and selectively downloading objects from authorized storage resources.
 
-## Capabilities
+Inventory and index operations read listing metadata. Building an index and browsing its metadata are offline. The selective downloader previews by default and transfers only with `--download`; browser content commands prompt before fetching missing objects. The legacy mirror command intentionally downloads the full listing.
 
-- Paginated, resumable XML inventory listing (`bucket_inventory.py`).
-- Resumable offline SQLite index with CSV, tree, and summary exports (`build_index.py`).
-- Read-only inventory virtual filesystem (`bucket_fs.py`).
-- Dry-run-first selection, resumable transfer, integrity checks, and manifests (`selective_bucket_download.py`).
-- Legacy full mirror (`cdn_mirror.py`), object statistics, and optional local bundle/manifest inspection.
-- Isolated project/CDN workspaces via `manager.py`.
+## Features
 
-## Requirements and installation
+- Resumable paginated inventory snapshots in JSON Lines format.
+- Offline, resumable SQLite index with CSV, tree, and summary reports.
+- Interactive read-only inventory browser with on-demand content commands.
+- Selective dry-run-first downloads with resumable `.part` files and verification.
+- Legacy complete mirror tool, listing statistics, local manifest parsing, and optional Unity bundle inspection.
+- Project and CDN workspace management.
 
-Python 3.10 or newer is required. Runtime functionality uses the standard library. From a checkout:
+## Supported Python versions
+
+Python 3.10 or newer. The runtime toolkit uses the Python standard library. Python 3.14 was used for the release checks in this repository; the source syntax was also checked against the Python 3.10 grammar. The other interpreter versions in the declared range were not available for runtime testing here.
+
+## Install
+
+From PyPI:
+
+```sh
+python -m pip install object-storage-investigation-toolkit
+awsfs --help
+```
+
+From a source checkout:
 
 ```sh
 python -m venv .venv
 . .venv/bin/activate
-python -m pip install -e '.[test]'
+python -m pip install .
+awsfs --help
 ```
 
-Bundle inspection requires the optional UnityPy dependency: `python -m pip install -e '.[bundles]'`.
-The original scripts remain usable directly. Installed command names are listed in [docs/commands.md](docs/commands.md).
+To install development and test tools, use `python -m pip install '.[dev]'` from the checkout. Unity bundle support is optional: `python -m pip install 'object-storage-investigation-toolkit[bundles]'` from PyPI, or `python -m pip install '.[bundles]'` from a checkout. Without that extra, `awsfs bundles --help` works and inspecting a bundle reports that UnityPy is required.
 
-## Quick start
+The original root scripts and their original command parsers are retained. Dedicated commands such as `bucket-inventory`, `build-index`, `bucket-fs`, `selective-bucket-download`, `cdn-mirror`, `bucket-stats`, `object-storage-manager`, `parse-manifests`, and `inspect-bundles` are also installed.
 
-Use only an endpoint you are authorized to inspect. Replace the example URL with your own endpoint; no target is contacted by installation or tests.
+## CLI reference and examples
+
+Run `awsfs COMMAND --help` for the complete flags and defaults for any command. The manager command groups also support help at each level.
+
+### Inventory and offline index
+
+`inventory` makes listing requests and writes a resumable JSONL snapshot; it does not fetch object contents. Supply an endpoint you own or are authorized to inspect.
 
 ```sh
-python bucket_inventory.py --list-url 'https://storage.example.invalid/' --out ./private/inventory.jsonl
-python build_index.py --inventory ./private/inventory.jsonl --out ./private/index
-python bucket_fs.py --db ./private/index/inventory.sqlite3
-python selective_bucket_download.py --index ./private/index/inventory.sqlite3 --path 'reports/'
-python selective_bucket_download.py --index ./private/index/inventory.sqlite3 --path 'reports/' --download
+awsfs inventory --list-url 'https://storage.example/' --out ./case/inventory.jsonl
+awsfs inventory --list-url 'https://storage.example/' --out ./case/inventory.jsonl --resume
 ```
 
-The first selective command is a dry run. `--download` is required to transfer data. The virtual filesystem asks before fetching content; `-y` on content commands bypasses that prompt.
+`index` makes no network requests. It indexes an inventory into SQLite and writes CSV, tree, and summary outputs.
 
-## Workspaces and configuration
+```sh
+awsfs index --inventory ./case/inventory.jsonl --out ./case/index
+```
 
-`manager.py project create NAME`, then `manager.py cdn add NAME CDN --base-url URL --list-url URL`, creates a local workspace under `projects/`. Per-workspace configuration is JSON in `.cdn-project.json`; it contains endpoint URLs, not credentials. The manager runs the existing scripts as subprocesses and forwards arguments. Installed manager users can set `OBJECT_STORAGE_PROJECTS` to choose a private workspace directory; otherwise it uses `./projects`. See [docs/configuration.md](docs/configuration.md).
+### Browse and inspect statistics
 
-## Architecture
+`fs` opens a local SQLite index. Metadata commands are offline; `get` and content commands may download after an explicit command or confirmation.
 
-Implementations live in `object_storage_toolkit/`. The root scripts are compatibility entry points for existing invocations and manager subprocess workflows. See [docs/architecture.md](docs/architecture.md) for module boundaries, data flow, and database details.
+```sh
+awsfs fs --db ./case/index/inventory.sqlite3 --out ./case/downloads
+```
+
+Inside the browser, type `help` for `ls`, `cd`, `pwd`, `tree`, `find`, `stat`, `du`, `get`, `cat`, `head`, `tail`, `wc`, `file`, `grep`, `sha256sum`, `strings`, `less`, `largest`, `ext`, `history`, `clear`, and `exit`.
+
+`stats` makes listing requests and prints page, object, and byte totals. Specify the listing URL; the placeholder default is deliberately not a live service.
+
+```sh
+awsfs stats --list-url 'https://storage.example/'
+```
+
+### Selective download and mirror
+
+`download` accepts exactly one inventory source. It is a dry run unless `--download` is given.
+
+```sh
+awsfs download --index ./case/index/inventory.sqlite3 --path 'reports/'
+awsfs download --index ./case/index/inventory.sqlite3 --path 'reports/' --download --base-url 'https://assets.example/' --out ./case/downloads
+awsfs download --inventory ./case/inventory.jsonl --path 'reports/*.pdf' --verify --out ./case/downloads
+```
+
+`mirror` is the legacy full-mirror workflow. Running it downloads every listed object; use it only when the complete transfer is intended.
+
+```sh
+awsfs mirror --list-url 'https://storage.example/' --cdn-base 'https://assets.example/' --out ./case/mirror
+```
+
+Only download or mirror storage resources you own or have explicit authorization to access.
+
+### Local manifests and bundles
+
+`manifests` parses Unity text manifest files locally and writes JSON. With no file arguments it scans `./*.manifest`.
+
+```sh
+awsfs manifests ./case/Build.manifest --out ./case/manifest_inventory.json
+```
+
+`bundles` inspects local Unity bundles and writes one `<bundle>_inventory.json` file per input. It requires the `bundles` extra.
+
+```sh
+awsfs bundles ./case/example.bundle
+```
+
+### Project and CDN workspaces
+
+Workspace configs are JSON files named `.cdn-project.json`. The manager stores endpoint URLs, not credentials.
+
+```sh
+awsfs project create case_alpha
+awsfs cdn add case_alpha primary --base-url 'https://assets.example/' --list-url 'https://storage.example/'
+awsfs status case_alpha primary
+awsfs run case_alpha primary bucket_inventory -- --help
+awsfs project list
+awsfs cdn list case_alpha
+```
+
+`awsfs project delete NAME` and `awsfs cdn remove PROJECT CDN` require both `--delete-data` and the matching `--confirm` value before removing local workspace data.
+
+The manager uses `./projects` by default when installed. Set `OBJECT_STORAGE_PROJECTS` to choose another workspace root. In a source checkout the default remains the checkout's `projects/` directory.
+
+## Outputs and formats
+
+| Operation | Output |
+| --- | --- |
+| Inventory | JSONL file and `<file>.state.json` resume sidecar |
+| Index | `inventory.sqlite3`, `directories.csv`, `extensions.csv`, `tree.txt`, `summary.txt` |
+| Selective downloader | object paths, `.part` files during interrupted transfers, and `download-results.jsonl` |
+| Mirror | `inventory.jsonl`, downloaded objects, `manifest.jsonl`, and `failed.txt` |
+| Manifest parser | JSON output, default `manifest_inventory.json` |
+| Bundle inspector | `<bundle>_inventory.json` beside each input |
+| Manager | `projects/<project>/cdns/<cdn>/` with config, `downloads/`, `reports/`, and `index/` |
+
+These outputs can contain operational or investigation data. Keep them private and outside release archives.
+
+## Errors and exit status
+
+Argument parser errors and unknown commands return a nonzero status (normally `2`). Inventory and index return `1` for operational errors; inventory returns `130` on interruption. The selective downloader returns `1` for configuration/input errors, `2` for failed transfers or failed verification, and `130` on interruption. The unified `awsfs` command preserves the delegated command's return status. Manager subprocess failures are propagated.
 
 ## Security and limitations
 
-The toolkit is for inventory enumeration, metadata inspection, and explicitly requested selective downloads. It does not execute downloaded objects. Treat listings and object contents as untrusted input. Object keys are checked before download paths are created, but filesystem races involving hostile concurrent local processes cannot be eliminated portably. HTTP is rejected for selective downloads unless `--allow-http` is explicitly supplied; `bucket_inventory.py --insecure` disables TLS verification and should be avoided. The legacy `cdn_mirror.py` downloads every listed object and is documented separately. See [docs/security.md](docs/security.md).
+Use the tools only for authorized storage resources. Inventory listing reads object metadata; it does not download contents. Selective downloading requires `--download`; `fs` asks before fetching content unless the user supplies the command's `-y` option. Mirror downloads the full listing by design. Downloaded files are not executed or automatically extracted.
 
-No license has been applied. Before a public release, project maintainers must choose a license they have authority to grant. Investigation workspaces and generated data are ignored by Git; see [docs/publication.md](docs/publication.md) for remaining history review.
+Selective downloads require HTTPS unless `--allow-http` is explicitly used. `inventory --insecure` disables TLS certificate checks. URLs with user information or fragments are rejected, but query parameters can still contain secrets; avoid putting credentials in endpoint URLs. Standard-library redirect behavior is used, with no custom host allowlist. Path checks cannot prevent every race with hostile local processes. Large selected transfers are unlimited unless `--max-bytes` is supplied.
 
-## Tests
+See [docs/security.md](docs/security.md) for additional details. This is not a cloud SDK and does not provide authenticated AWS API support; it targets public or otherwise reachable S3-compatible listing and object URLs.
+
+## Development and testing
 
 ```sh
+python -m pip install '.[dev]'
 python -m pytest
+ruff check .
+python -m build
+python -m twine check dist/*
 ```
 
-Tests use temporary files and SQLite databases with mocked network responses; they do not contact a real bucket. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Tests use temporary directories, temporary SQLite databases, and mocked HTTP; they do not contact real storage. Distribution contents are controlled by `MANIFEST.in` and `pyproject.toml`.
+
+## License
+
+This project is proposed under **GNU GPL version 2 only** (`GPL-2.0-only`). The `LICENSE` file has a copyright-holder placeholder because this repository does not identify who owns the project copyright. Replace the placeholder with an authorized holder before publication; no ownership of third-party code is asserted.
+
+GPLv2 keeps distributed copies and covered modifications under GPLv2 and requires source availability under its terms. It does not prohibit commercial use, charging for copies, or earning money from related services. If your requirement is to prohibit all commercial use, that is a different license goal and is not an OSI-approved open-source license.

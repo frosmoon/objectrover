@@ -50,7 +50,7 @@ def request_bytes(url: str, timeout: int, retries: int = 4) -> bytes:
         except Exception as exc:
             last_error = exc
             if attempt + 1 < retries:
-                time.sleep(min(2 ** attempt, 15) + random.random())
+                time.sleep(min(2**attempt, 15) + random.random())
     raise RuntimeError(f"request failed after {retries} attempts: {url}: {last_error}")
 
 
@@ -67,7 +67,9 @@ def local_path_for(root: Path, key: str) -> Path:
     return target
 
 
-def list_page(list_url: str, marker: str | None, timeout: int) -> tuple[list[dict], bool, str | None]:
+def list_page(
+    list_url: str, marker: str | None, timeout: int
+) -> tuple[list[dict], bool, str | None]:
     params = {"max-keys": str(MAX_KEYS)}
     if marker:
         params["marker"] = marker
@@ -86,12 +88,14 @@ def list_page(list_url: str, marker: str | None, timeout: int) -> tuple[list[dic
         if not key:
             continue
         size_text = child_text(node, "Size")
-        objects.append({
-            "key": key,
-            "size": int(size_text) if size_text else None,
-            "etag": child_text(node, "ETag").strip('"'),
-            "last_modified": child_text(node, "LastModified"),
-        })
+        objects.append(
+            {
+                "key": key,
+                "size": int(size_text) if size_text else None,
+                "etag": child_text(node, "ETag").strip('"'),
+                "last_modified": child_text(node, "LastModified"),
+            }
+        )
 
     truncated = child_text(root, "IsTruncated").lower() == "true"
     next_marker = child_text(root, "NextMarker") or None
@@ -141,8 +145,12 @@ def download_one(obj: dict, cdn_base: str, out: Path, timeout: int, retries: int
             with target.open("rb") as f:
                 for chunk in iter(lambda: f.read(1024 * 1024), b""):
                     h.update(chunk)
-            return {**obj, "status": "already_present", "downloaded_size": target.stat().st_size,
-                    "sha256": h.hexdigest()}
+            return {
+                **obj,
+                "status": "already_present",
+                "downloaded_size": target.stat().st_size,
+                "sha256": h.hexdigest(),
+            }
 
         encoded_key = urllib.parse.quote(key, safe="/")
         url = urllib.parse.urljoin(cdn_base.rstrip("/") + "/", encoded_key)
@@ -156,7 +164,10 @@ def download_one(obj: dict, cdn_base: str, out: Path, timeout: int, retries: int
                 )
                 h = hashlib.sha256()
                 count = 0
-                with urllib.request.urlopen(req, timeout=timeout) as response, part.open("wb") as dst:
+                with (
+                    urllib.request.urlopen(req, timeout=timeout) as response,
+                    part.open("wb") as dst,
+                ):
                     if response.status != 200:
                         raise RuntimeError(f"HTTP {response.status}")
                     while True:
@@ -170,8 +181,12 @@ def download_one(obj: dict, cdn_base: str, out: Path, timeout: int, retries: int
                 if expected is not None and count != expected:
                     raise RuntimeError(f"size mismatch: expected {expected}, received {count}")
                 os.replace(part, target)
-                return {**obj, "status": "downloaded", "downloaded_size": count,
-                        "sha256": h.hexdigest()}
+                return {
+                    **obj,
+                    "status": "downloaded",
+                    "downloaded_size": count,
+                    "sha256": h.hexdigest(),
+                }
             except Exception as exc:
                 last_error = exc
                 try:
@@ -179,7 +194,7 @@ def download_one(obj: dict, cdn_base: str, out: Path, timeout: int, retries: int
                 except OSError:
                     pass
                 if attempt + 1 < retries:
-                    time.sleep(min(2 ** attempt, 15) + random.random())
+                    time.sleep(min(2**attempt, 15) + random.random())
 
         return {**obj, "status": "failed", "error": str(last_error)}
     except Exception as exc:
@@ -188,7 +203,9 @@ def download_one(obj: dict, cdn_base: str, out: Path, timeout: int, retries: int
 
 def main():
     ap = argparse.ArgumentParser(description="Mirror an authorized S3-compatible public bucket")
-    ap.add_argument("--list-url", required=True, help="URL returning the S3-compatible bucket XML listing")
+    ap.add_argument(
+        "--list-url", required=True, help="URL returning the S3-compatible bucket XML listing"
+    )
     ap.add_argument("--cdn-base", required=True, help="Base URL from which object keys are served")
     ap.add_argument("--out", type=Path, default=Path("bucket-mirror"))
     ap.add_argument("--workers", type=int, default=12)
@@ -197,8 +214,14 @@ def main():
     args = ap.parse_args()
 
     urls = [urllib.parse.urlsplit(value) for value in (args.list_url, args.cdn_base)]
-    if any(parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
-           or parsed.password is not None or parsed.fragment for parsed in urls):
+    if any(
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+        for parsed in urls
+    ):
         ap.error("Use HTTPS URLs for both listing and asset base")
     if not 1 <= args.workers <= 64:
         ap.error("--workers must be between 1 and 64")
@@ -219,7 +242,10 @@ def main():
             results.append(result)
             if i % 100 == 0 or i == len(futures):
                 ok = sum(r["status"] != "failed" for r in results)
-                print(f"[download] {i}/{len(futures)} processed; {ok} okay; {len(results)-ok} failed")
+                print(
+                    f"[download] {i}/{len(futures)} processed; {ok} okay; "
+                    f"{len(results) - ok} failed"
+                )
 
     # Preserve inventory order in the manifest.
     by_key = {r["key"]: r for r in results}
@@ -230,7 +256,7 @@ def main():
     failures = [r for r in results if r["status"] == "failed"]
     with failed_path.open("w", encoding="utf-8") as f:
         for r in failures:
-            f.write(f'{r["key"]}\t{r.get("error", "unknown error")}\n')
+            f.write(f"{r['key']}\t{r.get('error', 'unknown error')}\n")
 
     total_bytes = sum(r.get("downloaded_size", 0) for r in results if r["status"] != "failed")
     print("\n=== SUMMARY ===")

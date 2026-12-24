@@ -23,11 +23,9 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import os
 import sqlite3
 import sys
 from pathlib import Path, PurePosixPath
-
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS metadata (
@@ -114,8 +112,14 @@ def insert_object(conn: sqlite3.Connection, obj: dict) -> bool:
            (key,size,etag,last_modified,parent_dir,basename,extension,is_dir_marker)
            VALUES(?,?,?,?,?,?,?,?)""",
         (
-            key, size, obj.get("etag", ""), obj.get("last_modified", ""),
-            parent_dir, basename, extension, int(is_marker),
+            key,
+            size,
+            obj.get("etag", ""),
+            obj.get("last_modified", ""),
+            parent_dir,
+            basename,
+            extension,
+            int(is_marker),
         ),
     )
     if cur.rowcount == 0:
@@ -187,10 +191,7 @@ def open_database(db_path: Path, source: Path, restart: bool) -> sqlite3.Connect
         set_meta(conn, "line_number", "0")
         conn.commit()
     else:
-        mismatches = [
-            name for name, value in identity.items()
-            if get_meta(conn, name) != value
-        ]
+        mismatches = [name for name, value in identity.items() if get_meta(conn, name) != value]
         if mismatches:
             conn.close()
             raise RuntimeError(
@@ -256,11 +257,18 @@ def index_inventory(source: Path, conn: sqlite3.Connection, batch_size: int) -> 
 def export_csv(conn: sqlite3.Connection, out_dir: Path) -> None:
     with (out_dir / "directories.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow([
-            "path", "parent", "name", "depth",
-            "direct_objects", "direct_bytes",
-            "recursive_objects", "recursive_bytes",
-        ])
+        writer.writerow(
+            [
+                "path",
+                "parent",
+                "name",
+                "depth",
+                "direct_objects",
+                "direct_bytes",
+                "recursive_objects",
+                "recursive_bytes",
+            ]
+        )
         cursor = conn.execute(
             """SELECT path,parent,name,depth,direct_objects,direct_bytes,
                       recursive_objects,recursive_bytes
@@ -339,11 +347,14 @@ def main() -> int:
     parser.add_argument("--batch-size", type=int, default=5000)
     parser.add_argument("--tree-max-depth", type=int, default=8)
     parser.add_argument(
-        "--snapshot-status", choices=("partial", "complete"), default="partial",
+        "--snapshot-status",
+        choices=("partial", "complete"),
+        default="partial",
         help="Label the source snapshot; defaults to partial for safety.",
     )
     parser.add_argument(
-        "--restart", action="store_true",
+        "--restart",
+        action="store_true",
         help="Delete the existing SQLite index and rebuild from the first line.",
     )
     args = parser.parse_args()
@@ -376,8 +387,11 @@ def main() -> int:
 
     print("\nGenerated:")
     for name in (
-        "inventory.sqlite3", "directories.csv", "extensions.csv",
-        "tree.txt", "summary.txt",
+        "inventory.sqlite3",
+        "directories.csv",
+        "extensions.csv",
+        "tree.txt",
+        "summary.txt",
     ):
         print(f"  {out_dir / name}")
     print("No files were downloaded.")

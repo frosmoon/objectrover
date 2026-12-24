@@ -69,8 +69,10 @@ def test_failed_http_is_recorded_without_leaving_final_file(tmp_path, monkeypatc
 
     obj = sbd.Obj("missing.bin", 2)
     cfg = sbd.make_config("https://storage.example.invalid/", tmp_path, retries=0)
+
     def fail(*_args, **_kwargs):
         raise HTTPError("https://storage.example.invalid/missing.bin", 404, "missing", {}, None)
+
     monkeypatch.setattr(sbd, "http_open", fail)
     result = sbd.fetch_object(obj, cfg)
     assert result["status"] == "failed"
@@ -83,7 +85,9 @@ def test_parallel_download_records_each_object(tmp_path, monkeypatch):
     cfg = sbd.make_config("https://storage.example.invalid/", tmp_path, retries=0)
     monkeypatch.setattr(sbd, "http_open", lambda *args, **kwargs: Response(body))
     manifest = tmp_path / "results.jsonl"
-    result = sbd.download_objects([sbd.Obj("a", len(body), digest), sbd.Obj("b", len(body), digest)], cfg, manifest, workers=2)
+    result = sbd.download_objects(
+        [sbd.Obj("a", len(body), digest), sbd.Obj("b", len(body), digest)], cfg, manifest, workers=2
+    )
     assert result["downloaded"] == 2
     assert len(manifest.read_text(encoding="utf-8").splitlines()) == 2
 
@@ -108,7 +112,10 @@ def test_interrupted_part_resumes_with_range(tmp_path, monkeypatch):
 
     responses = [Interrupted(), Response(body[half:])]
     responses[1].status = 206
-    responses[1].headers = {"Content-Length": str(len(body) - half), "Content-Range": f"bytes {half}-{len(body)-1}/{len(body)}"}
+    responses[1].headers = {
+        "Content-Length": str(len(body) - half),
+        "Content-Range": f"bytes {half}-{len(body) - 1}/{len(body)}",
+    }
 
     def open_response(_url, _timeout, headers=None):
         response = responses.pop(0)

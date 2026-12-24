@@ -20,8 +20,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
     endpoint = urllib.parse.urlsplit(args.list_url)
-    if (endpoint.scheme not in ("https", "http") or not endpoint.hostname
-            or endpoint.username is not None or endpoint.password is not None or endpoint.fragment):
+    if (
+        endpoint.scheme not in ("https", "http")
+        or not endpoint.hostname
+        or endpoint.username is not None
+        or endpoint.password is not None
+        or endpoint.fragment
+    ):
         parser.error("--list-url must be an HTTP(S) URL without user information or a fragment")
 
     marker = None
@@ -31,8 +36,12 @@ def main(argv: list[str] | None = None) -> int:
         params = {"max-keys": MAX_KEYS}
         if marker:
             params["marker"] = marker
-        url = args.list_url + ("&" if "?" in args.list_url else "?") + urllib.parse.urlencode(params)
-        request = urllib.request.Request(url, headers={"User-Agent": "bucket-inventory-counter/1.0"})
+        url = (
+            args.list_url + ("&" if "?" in args.list_url else "?") + urllib.parse.urlencode(params)
+        )
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "bucket-inventory-counter/1.0"}
+        )
         with urllib.request.urlopen(request, timeout=args.timeout) as response:
             root = ET.fromstring(response.read())
         pages += 1
@@ -41,8 +50,13 @@ def main(argv: list[str] | None = None) -> int:
             last_key = item.findtext("s3:Key", namespaces=NS)
             total_objects += 1
             total_bytes += int(item.findtext("s3:Size", default="0", namespaces=NS))
-        print(f"Page {pages}: {len(contents)} objects | {total_objects:,} total | {total_bytes / (1024**3):.3f} GiB")
-        truncated = root.findtext("s3:IsTruncated", default="false", namespaces=NS).lower() == "true"
+        print(
+            f"Page {pages}: {len(contents)} objects | {total_objects:,} total | "
+            f"{total_bytes / (1024**3):.3f} GiB"
+        )
+        truncated = (
+            root.findtext("s3:IsTruncated", default="false", namespaces=NS).lower() == "true"
+        )
         if not truncated:
             break
         marker = root.findtext("s3:NextMarker", namespaces=NS) or last_key

@@ -1,20 +1,41 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "object-storage-investigation-toolkit"
 version = "0.1.0"
-description = "Offline inventory, metadata inspection, and explicitly selected object downloads"
+description = "Inventory, inspect, index, and selectively download authorized object storage"
 readme = "README.md"
 requires-python = ">=3.10"
+license = "GPL-2.0-only"
+license-files = ["LICENSE"]
 dependencies = []
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Information Technology",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: System :: Filesystems",
+  "Topic :: Utilities",
+]
+
+[project.urls]
+Project = "https://pypi.org/project/object-storage-investigation-toolkit/"
 
 [project.optional-dependencies]
-test = ["pytest>=7.4,<9"]
 bundles = ["UnityPy>=1.10"]
+test = ["pytest>=7.4,<10"]
+dev = ["pytest>=7.4,<10", "build>=1.2", "twine>=5", "ruff>=0.6"]
 
 [project.scripts]
+awsfs = "object_storage_toolkit.cli:main"
 bucket-inventory = "object_storage_toolkit.bucket_inventory:main"
 build-index = "object_storage_toolkit.build_index:main"
 bucket-fs = "object_storage_toolkit.bucket_fs:main"
@@ -31,6 +52,7 @@ py-modules = [
   "bucket_inventory", "build_index", "bucket_fs", "selective_bucket_download",
   "cdn_mirror", "bucket_stats", "manager", "parse_manifests", "inspect_bundles",
 ]
+include-package-data = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

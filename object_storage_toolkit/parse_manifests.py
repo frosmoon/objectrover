@@ -21,11 +21,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("manifests", nargs="*", help="manifest files (default: ./*.manifest)")
     parser.add_argument("--out", type=Path, default=Path("manifest_inventory.json"))
     args = parser.parse_args(argv)
-    paths = [Path(name) for name in args.manifests] if args.manifests else sorted(Path.cwd().glob("*.manifest"))
+    paths = (
+        [Path(name) for name in args.manifests]
+        if args.manifests
+        else sorted(Path.cwd().glob("*.manifest"))
+    )
     results = [parse_manifest(path) for path in paths]
     args.out.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     for item in results:
-        print(f"\n{item['manifest']}\n  Assets: {len(item['assets'])}\n  Dependencies: {len(item['dependencies'])}")
+        print(
+            f"\n{item['manifest']}\n  Assets: {len(item['assets'])}\n"
+            f"  Dependencies: {len(item['dependencies'])}"
+        )
     return 0
 
 

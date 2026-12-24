@@ -31,6 +31,7 @@ Default is a dry run; pass --download to transfer.
 Exit codes: 0 ok, 1 usage/config error, 2 some objects failed or verify found problems,
             130 interrupted (rerun the same command to resume).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -45,13 +46,13 @@ import re
 import sqlite3
 import sys
 import threading
-import time
 import urllib.parse
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterable, NamedTuple, Optional
+from typing import NamedTuple
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -65,7 +66,7 @@ MD5_RE = re.compile(r"[0-9a-f]{32}")
 
 class Obj(NamedTuple):
     key: str
-    size: Optional[int]
+    size: int | None
     etag: str = ""
     last_modified: str = ""
 
@@ -88,19 +89,30 @@ class Config:
     stop: threading.Event
 
 
-def make_config(base_url: str, root, *, timeout: float = 45.0, retries: int = 4,
-                delay: float = 0.0, allow_http: bool = False,
-                stop: Optional[threading.Event] = None) -> Config:
+def make_config(
+    base_url: str,
+    root,
+    *,
+    timeout: float = 45.0,
+    retries: int = 4,
+    delay: float = 0.0,
+    allow_http: bool = False,
+    stop: threading.Event | None = None,
+) -> Config:
     base = base_url.rstrip("/") + "/"
     parsed = urllib.parse.urlsplit(base)
-    if not (parsed.scheme == "https" or (allow_http and parsed.scheme == "http")) or not parsed.hostname:
+    if (
+        not (parsed.scheme == "https" or (allow_http and parsed.scheme == "http"))
+        or not parsed.hostname
+    ):
         raise ValueError("base URL must be https:// (use allow_http for plain http)")
     if parsed.username is not None or parsed.password is not None or parsed.fragment:
         raise ValueError("base URL must not contain user information or a fragment")
     if retries < 0 or timeout <= 0 or delay < 0:
         raise ValueError("retries and delay must be >= 0 and timeout must be > 0")
-    return Config(base, Path(root), float(timeout), int(retries), float(delay),
-                  stop or threading.Event())
+    return Config(
+        base, Path(root), float(timeout), int(retries), float(delay), stop or threading.Event()
+    )
 
 
 def _log(msg: str) -> None:
@@ -123,7 +135,8 @@ def human(n: float) -> str:
 
 # ---------- HTTP with retries ----------
 
-def http_open(url: str, timeout: float, headers: Optional[dict] = None):
+
+def http_open(url: str, timeout: float, headers: dict | None = None):
     h = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
     if headers:
         h.update(headers)
@@ -131,12 +144,13 @@ def http_open(url: str, timeout: float, headers: Optional[dict] = None):
 
 
 def _backoff(attempt: int, delay: float) -> float:
-    return delay + min(2 ** attempt, 30) + random.random() * 0.5
+    return delay + min(2**attempt, 30) + random.random() * 0.5
 
 
-def with_retries(fn: Callable[[], object], what: str, retries: int, delay: float,
-                 stop: threading.Event):
-    last: Optional[BaseException] = None
+def with_retries(
+    fn: Callable[[], object], what: str, retries: int, delay: float, stop: threading.Event
+):
+    last: BaseException | None = None
     for attempt in range(retries + 1):
         if stop.is_set():
             raise Stopped()
@@ -159,8 +173,15 @@ def with_retries(fn: Callable[[], object], what: str, retries: int, delay: float
 
 # ---------- listing (successor of cdn_mirror) ----------
 
-def list_page(list_url: str, marker: Optional[str], timeout: float, retries: int,
-              delay: float, stop: threading.Event):
+
+def list_page(
+    list_url: str,
+    marker: str | None,
+    timeout: float,
+    retries: int,
+    delay: float,
+    stop: threading.Event,
+):
     params = {"max-keys": str(MAX_KEYS)}
     if marker:
         params["marker"] = marker
@@ -184,9 +205,14 @@ def list_page(list_url: str, marker: Optional[str], timeout: float, retries: int
         if not key:
             continue
         size = text(node, "Size")
-        objects.append(Obj(key, int(size) if size else None,
-                           text(node, "ETag").strip('"').lower(),
-                           text(node, "LastModified")))
+        objects.append(
+            Obj(
+                key,
+                int(size) if size else None,
+                text(node, "ETag").strip('"').lower(),
+                text(node, "LastModified"),
+            )
+        )
     truncated = text(root, "IsTruncated").lower() == "true"
     nxt = text(root, "NextMarker") or None
     if truncated and not nxt and objects:
@@ -194,8 +220,15 @@ def list_page(list_url: str, marker: Optional[str], timeout: float, retries: int
     return objects, truncated, nxt
 
 
-def build_inventory(list_url: str, out_path: Path, *, timeout: float, retries: int,
-                    delay: float, stop: threading.Event) -> list[Obj]:
+def build_inventory(
+    list_url: str,
+    out_path: Path,
+    *,
+    timeout: float,
+    retries: int,
+    delay: float,
+    stop: threading.Event,
+) -> list[Obj]:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_name(out_path.name + ".tmp")
     objects: list[Obj] = []
@@ -225,6 +258,7 @@ def build_inventory(list_url: str, out_path: Path, *, timeout: float, retries: i
 
 # ---------- inventory sources ----------
 
+
 def load_jsonl(path: Path) -> Iterable[Obj]:
     with open(path, encoding="utf-8") as src:
         for n, line in enumerate(src, 1):
@@ -237,9 +271,12 @@ def load_jsonl(path: Path) -> Iterable[Obj]:
                 if not isinstance(d.get("key"), str) or not d["key"]:
                     raise ValueError("'key' must be a non-empty string")
                 size = d.get("size")
-                yield Obj(d["key"], None if size is None else int(size),
-                          str(d.get("etag") or "").strip('"').lower(),
-                          str(d.get("last_modified") or ""))
+                yield Obj(
+                    d["key"],
+                    None if size is None else int(size),
+                    str(d.get("etag") or "").strip('"').lower(),
+                    str(d.get("last_modified") or ""),
+                )
             except (KeyError, TypeError, ValueError) as e:
                 raise RuntimeError(f"invalid inventory record at line {n}: {e}") from e
 
@@ -250,17 +287,20 @@ def load_sqlite(path: Path) -> Iterable[Obj]:
         for key, size, etag, lm in db.execute(
             "SELECT key,size,etag,last_modified FROM objects WHERE is_dir_marker=0"
         ):
-            yield Obj(key, None if size is None else int(size),
-                      (etag or "").strip('"').lower(), lm or "")
+            yield Obj(
+                key, None if size is None else int(size), (etag or "").strip('"').lower(), lm or ""
+            )
     finally:
         db.close()
 
 
 # ---------- selection ----------
 
+
 class Selector:
-    def __init__(self, paths: list[str], select_all: bool,
-                 includes: list[str], excludes: list[str]):
+    def __init__(
+        self, paths: list[str], select_all: bool, includes: list[str], excludes: list[str]
+    ):
         self.paths = sorted({p.strip("/") for p in paths if p.strip("/")})
         self.select_all = select_all
         self.includes = includes
@@ -312,10 +352,16 @@ def plan(source: Iterable[Obj], sel: Selector) -> tuple[list[Obj], list[str], in
 
 # ---------- local paths and integrity ----------
 
+
 def safe_local_path(root: Path, key: str) -> Path:
     parts = key.split("/")
-    if (not key or key.startswith("/") or "\\" in key or "\x00" in key
-            or any(p in ("", ".", "..") for p in parts)):
+    if (
+        not key
+        or key.startswith("/")
+        or "\\" in key
+        or "\x00" in key
+        or any(p in ("", ".", "..") for p in parts)
+    ):
         raise Permanent(f"unsafe or non-canonical object key: {key!r}")
     dest = root.joinpath(*parts)
     rr, rd = root.resolve(), dest.resolve()
@@ -333,7 +379,7 @@ def hash_file(path: Path) -> tuple[str, str]:
     return m.hexdigest(), s.hexdigest()
 
 
-def etag_md5(obj: Obj) -> Optional[str]:
+def etag_md5(obj: Obj) -> str | None:
     e = (obj.etag or "").lower()
     return e if MD5_RE.fullmatch(e) else None
 
@@ -356,9 +402,16 @@ def check_file(path: Path, obj: Obj) -> tuple[bool, str, str, str]:
 
 # ---------- download ----------
 
+
 def _record(obj: Obj, status: str, **extra) -> dict:
-    return {"key": obj.key, "size": obj.size, "etag": obj.etag, "status": status,
-            "time": datetime.now(timezone.utc).isoformat(timespec="seconds"), **extra}
+    return {
+        "key": obj.key,
+        "size": obj.size,
+        "etag": obj.etag,
+        "status": status,
+        "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        **extra,
+    }
 
 
 def _download_attempt(obj: Obj, url: str, part: Path, cfg: Config) -> tuple[str, str]:
@@ -424,23 +477,29 @@ def fetch_object(obj: Obj, cfg: Config) -> dict:
     if dest.is_file():
         ok, md5, sha, why = check_file(dest, obj)
         if ok:
-            return _record(obj, "skipped-existing", md5=md5, sha256=sha,
-                           integrity=integrity_of(obj))
+            return _record(
+                obj, "skipped-existing", md5=md5, sha256=sha, integrity=integrity_of(obj)
+            )
         _log(f"[redownload] {obj.key}: {why}")
         dest.unlink()
 
     part = dest.with_name(dest.name + ".part")
     url = cfg.base_url + urllib.parse.quote(obj.key, safe="/")
     try:
-        md5, sha = with_retries(lambda: _download_attempt(obj, url, part, cfg),
-                                obj.key, cfg.retries, cfg.delay, cfg.stop)
+        md5, sha = with_retries(
+            lambda: _download_attempt(obj, url, part, cfg),
+            obj.key,
+            cfg.retries,
+            cfg.delay,
+            cfg.stop,
+        )
         os.replace(part, dest)
     except Exception as e:  # Stopped is BaseException and passes through
         return _record(obj, "failed", error=str(e))
     return _record(obj, "downloaded", md5=md5, sha256=sha, integrity=integrity_of(obj))
 
 
-def _worker(obj: Obj, cfg: Config) -> Optional[dict]:
+def _worker(obj: Obj, cfg: Config) -> dict | None:
     try:
         return fetch_object(obj, cfg)
     except Stopped:
@@ -448,8 +507,10 @@ def _worker(obj: Obj, cfg: Config) -> Optional[dict]:
 
 
 def _progress(done: int, total: int, counts: dict) -> None:
-    sys.stderr.write(f"\r[{done:,}/{total:,}] downloaded {counts['downloaded']:,} | "
-                     f"skipped {counts['skipped-existing']:,} | failed {counts['failed']:,}")
+    sys.stderr.write(
+        f"\r[{done:,}/{total:,}] downloaded {counts['downloaded']:,} | "
+        f"skipped {counts['skipped-existing']:,} | failed {counts['failed']:,}"
+    )
     sys.stderr.flush()
 
 
@@ -492,11 +553,17 @@ def download_objects(objs: list[Obj], cfg: Config, manifest: Path, workers: int 
         if done:
             sys.stderr.write("\n")
         pool.shutdown(wait=True, cancel_futures=True)
-    return {"total": total, **counts, "integrity": integrity,
-            "failed_items": failed, "manifest": str(manifest)}
+    return {
+        "total": total,
+        **counts,
+        "integrity": integrity,
+        "failed_items": failed,
+        "manifest": str(manifest),
+    }
 
 
 # ---------- verification ----------
+
 
 def last_results(manifest: Path) -> dict[str, dict]:
     latest: dict[str, dict] = {}
@@ -528,8 +595,13 @@ def verify_selected(objs: list[Obj], root: Path, manifest: Path) -> int:
             continue
         ok, _, sha, why = check_file(dest, o)
         last = prev.get(o.key)
-        if ok and last and last.get("status") != "failed" and last.get("sha256") \
-                and last["sha256"] != sha:
+        if (
+            ok
+            and last
+            and last.get("status") != "failed"
+            and last.get("sha256")
+            and last["sha256"] != sha
+        ):
             ok, why = False, "sha256 differs from last manifest entry"
         if ok:
             good += 1
@@ -542,35 +614,56 @@ def verify_selected(objs: list[Obj], root: Path, manifest: Path) -> int:
 
 # ---------- CLI ----------
 
+
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
         description="Selective, resumable downloader for an S3-compatible public bucket "
-                    "(successor of cdn_mirror.py).")
+        "(successor of cdn_mirror.py)."
+    )
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--list-url", help="bucket XML listing URL (live; builds the inventory)")
     src.add_argument("--inventory", help="JSONL inventory file")
     src.add_argument("--index", help="SQLite index from build_index.py")
-    p.add_argument("--save-inventory", help="with --list-url: inventory output path "
-                                            "(default OUT/inventory.jsonl)")
-    p.add_argument("--base-url", "--cdn-base", dest="base_url", default=DEFAULT_BASE_URL,
-                   help="base URL that serves object keys")
+    p.add_argument(
+        "--save-inventory",
+        help="with --list-url: inventory output path (default OUT/inventory.jsonl)",
+    )
+    p.add_argument(
+        "--base-url",
+        "--cdn-base",
+        dest="base_url",
+        default=DEFAULT_BASE_URL,
+        help="base URL that serves object keys",
+    )
     p.add_argument("--out", default="bucket-download", help="local download root")
     sel = p.add_mutually_exclusive_group()
     sel.add_argument("--all", action="store_true", help="select every object (explicit)")
-    sel.add_argument("--path", action="append", default=[], metavar="KEY",
-                     help="exact file or directory prefix; repeat for several")
+    sel.add_argument(
+        "--path",
+        action="append",
+        default=[],
+        metavar="KEY",
+        help="exact file or directory prefix; repeat for several",
+    )
     p.add_argument("--include", action="append", default=[], metavar="GLOB")
     p.add_argument("--exclude", action="append", default=[], metavar="GLOB")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--download", action="store_true", help="transfer (default is dry run)")
-    mode.add_argument("--verify", action="store_true",
-                      help="check selected local files against inventory and manifest; no network")
+    mode.add_argument(
+        "--verify",
+        action="store_true",
+        help="check selected local files against inventory and manifest; no network",
+    )
     p.add_argument("--workers", type=int, default=3)
     p.add_argument("--timeout", type=float, default=45)
     p.add_argument("--retries", type=int, default=4)
     p.add_argument("--delay", type=float, default=0.0, help="extra seconds added to each backoff")
-    p.add_argument("--max-bytes", type=int, default=0, help="abort if selection exceeds this; 0 = no limit")
-    p.add_argument("--manifest", default="", help="results JSONL (default OUT/download-results.jsonl)")
+    p.add_argument(
+        "--max-bytes", type=int, default=0, help="abort if selection exceeds this; 0 = no limit"
+    )
+    p.add_argument(
+        "--manifest", default="", help="results JSONL (default OUT/download-results.jsonl)"
+    )
     p.add_argument("--allow-http", action="store_true", help="permit plain http:// URLs")
     return p.parse_args(argv)
 
@@ -582,8 +675,14 @@ def main(argv=None) -> int:
     if not 1 <= args.workers <= 64:
         _die("--workers must be between 1 and 64")
     try:
-        cfg = make_config(args.base_url, args.out, timeout=args.timeout, retries=args.retries,
-                          delay=args.delay, allow_http=args.allow_http)
+        cfg = make_config(
+            args.base_url,
+            args.out,
+            timeout=args.timeout,
+            retries=args.retries,
+            delay=args.delay,
+            allow_http=args.allow_http,
+        )
     except ValueError as e:
         _die(str(e))
     root = cfg.root
@@ -592,14 +691,26 @@ def main(argv=None) -> int:
     try:
         if args.list_url:
             listing_url = urllib.parse.urlsplit(args.list_url)
-            allowed_scheme = listing_url.scheme == "https" or (args.allow_http and listing_url.scheme == "http")
-            if (not allowed_scheme or not listing_url.hostname or listing_url.username is not None
-                    or listing_url.password is not None or listing_url.fragment):
-                _die("--list-url must be an allowed HTTP(S) URL without user information or a fragment")
+            allowed_scheme = listing_url.scheme == "https" or (
+                args.allow_http and listing_url.scheme == "http"
+            )
+            if (
+                not allowed_scheme
+                or not listing_url.hostname
+                or listing_url.username is not None
+                or listing_url.password is not None
+                or listing_url.fragment
+            ):
+                _die("--list-url must be HTTP(S), without user information or a fragment")
             save = Path(args.save_inventory) if args.save_inventory else root / "inventory.jsonl"
             source: Iterable[Obj] = build_inventory(
-                args.list_url, save, timeout=cfg.timeout, retries=cfg.retries,
-                delay=cfg.delay, stop=cfg.stop)
+                args.list_url,
+                save,
+                timeout=cfg.timeout,
+                retries=cfg.retries,
+                delay=cfg.delay,
+                stop=cfg.stop,
+            )
         elif args.inventory:
             source = load_jsonl(Path(args.inventory))
         else:
@@ -644,8 +755,10 @@ def main(argv=None) -> int:
     for f in s["failed_items"][:20]:
         print(f"FAILED {f['key']}: {f.get('error')}")
     integ = ", ".join(f"{k} {v:,}" for k, v in s["integrity"].items()) or "none"
-    print(f"Downloaded: {s['downloaded']:,} | skipped: {s['skipped-existing']:,} | "
-          f"failed: {s['failed']:,}")
+    print(
+        f"Downloaded: {s['downloaded']:,} | skipped: {s['skipped-existing']:,} | "
+        f"failed: {s['failed']:,}"
+    )
     print(f"Integrity : {integ}")
     print(f"Manifest  : {manifest}")
     if s["failed"]:
