@@ -16,6 +16,14 @@ Selective downloads require HTTPS unless `--allow-http` is set. Inventory listin
 
 `objectrover fs --host HOST` is a live, read-only browser for S3-compatible ListObjectsV2 endpoints that allow unauthenticated listing. It requests listing metadata with a delimiter and does not fetch object bodies or write the `--out` path. It does not sign AWS requests or supply credentials; private endpoints requiring authentication are unsupported in live mode.
 
+## Web proxy
+
+`objectrover web` is pinned to one validated HTTP(S) bucket endpoint; browser requests cannot choose an arbitrary upstream host. Redirects are not followed. The proxy forwards only listing requests and object GET/HEAD requests, and it forwards a validated `Range` header for streaming. It does not sign AWS requests or attach upstream credentials.
+
+The listener defaults to loopback. A non-loopback listener requires either TLS plus Basic Auth, or `--private-network-only` bound to a specific interface address. Use the latter only for a Tailscale/WireGuard address that is not reachable outside that private network. Basic Auth requires TLS and its password is read from the environment. The proxy adds CORS, security, and no-store headers; it suppresses request-path logging.
+
+The web page and proxy do not intentionally save object contents or browsing state. `Cache-Control: no-store` is sent, but a browser can buffer preview bytes in memory or implementation-managed caches. Downloads are only initiated by the page's explicit Download button. This is a simple single-user tool, not a hardened multi-user service; use a trusted network, keep the host updated, and do not expose it directly to the public internet without TLS and authentication.
+
 The downloader has connection timeouts, retries, bounded worker count, and streamed writes. It does not impose a universal maximum object size unless `--max-bytes` is set for the selected set. Redirect behavior follows Python's standard urllib handling; this toolkit does not implement a custom redirect allowlist.
 
 ## Local state

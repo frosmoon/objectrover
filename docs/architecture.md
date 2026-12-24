@@ -25,6 +25,7 @@ The dependency direction is CLI/module → reusable functions in the same module
 3. The `objects` table stores key, size, ETag, modification time, parent directory, basename, extension, and a directory-marker flag. The `directories` table stores inferred prefixes and direct/recursive counts and bytes. Duplicate keys do not double-count.
 4. `bucket_fs.py` opens the index read-only. Metadata commands query SQLite. Content commands only read local files; missing content prompts for download. `get` passes selected object records to the downloader.
 5. `selective_bucket_download.py` defaults to a dry run. It writes to `.part`, checks size and an ETag MD5 when available, fsyncs, then atomically replaces the final path. Each result is appended to `download-results.jsonl`.
+6. `web.py` serves the bundled `web/index.html` page and proxies a single configured S3-style endpoint. Listing XML is converted to JSON; object responses are streamed, including byte ranges. It does not create local inventory or download files.
 
 ## Workspace layout
 

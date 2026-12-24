@@ -5,7 +5,7 @@ The primary interface is `objectrover COMMAND`. Each command accepts `--help`; p
 `awsfs` remains available as a compatibility alias for `objectrover`. The dedicated commands in the table remain available as well.
 
 ```text
-objectrover inventory | index | fs | stats | download | mirror | manifests | bundles
+objectrover inventory | index | fs | web | stats | download | mirror | manifests | bundles
 objectrover project | cdn | status | run
 ```
 
@@ -16,6 +16,7 @@ objectrover project | cdn | status | run
 | `objectrover inventory` / `bucket-inventory` | `--list-url URL` required; `--out PATH`, `--timeout SEC`, `--delay SEC`, `--insecure`, and mutually exclusive `--resume` or `--restart`. Listing only. |
 | `objectrover index` / `build-index` | `--inventory PATH`, `--out DIR`, `--batch-size N`, `--tree-max-depth N`, `--snapshot-status partial|complete`, `--restart`. Offline. |
 | `objectrover fs` / `bucket-fs` | Indexed mode: `--db PATH`, `--base-url URL`, `--out DIR`, `--workers N`, `--retries N`, `--timeout SEC`, `--allow-http`, `--insecure`. Live mode: `--host HOST[:PORT]` plus `--timeout`, `--retries`, `--allow-http`, and `--insecure`; `--out` is accepted but untouched. Live mode uses metadata-only `ls`, `cd`, `pwd`, `tree`, `find`, and `stat`; it never downloads object contents. |
+| `objectrover web` | `--bucket-url URL` required; `--bind` defaults to `127.0.0.1`, `--port` to `8080`; supports `--timeout`, `--cors-origin`, `--allow-http`, `--tls-cert`, `--tls-key`, `--auth-user`, `--auth-password-env`, and `--private-network-only`. Proxies only the configured bucket. |
 | `objectrover download` / `selective-bucket-download` | Exactly one of `--list-url URL`, `--inventory PATH`, `--index PATH`; `--path KEY` repeatable or explicit `--all`; optional repeatable `--include GLOB`/`--exclude GLOB`; `--download` or `--verify`; `--save-inventory`, `--base-url` (alias `--cdn-base`), `--out`, `--workers`, `--timeout`, `--retries`, `--delay`, `--max-bytes`, `--manifest`, `--allow-http`. Dry run by default. Supply `--base-url` when transferring; the built-in default is a non-live placeholder. |
 | `objectrover mirror` / `cdn-mirror` | Requires `--list-url URL`, `--cdn-base URL`; supports `--out DIR`, `--workers N`, `--timeout SEC`, `--retries N`. Legacy full mirror downloads all listed objects. |
 | `objectrover stats` / `bucket-stats` | `--list-url URL` and `--timeout SEC`; listing statistics only. The default listing URL is an `.invalid` placeholder. |

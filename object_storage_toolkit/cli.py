@@ -11,6 +11,7 @@ COMMANDS = {
     "inventory": ("bucket_inventory", "Create a bucket inventory"),
     "index": ("build_index", "Build an inventory index"),
     "fs": ("bucket_fs", "Browse a bucket as a virtual filesystem"),
+    "web": ("web", "Serve a phone-friendly bucket browser and streaming proxy"),
     "stats": ("bucket_stats", "Display bucket statistics"),
     "download": (
         "selective_bucket_download",
@@ -38,6 +39,7 @@ Commands:
     inventory       Create a bucket inventory
     index           Build an inventory index
     fs              Browse a bucket as a virtual filesystem
+    web             Serve a phone-friendly web UI and streaming proxy
     stats           Display bucket statistics
     download        Download selected objects
     mirror          Mirror an authorized CDN

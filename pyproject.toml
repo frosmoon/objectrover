@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "objectrover"
-version = "0.1.1"
+version = "0.2.1"
 description = "Inventory, inspect, index, and selectively download authorized object storage"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -58,6 +58,7 @@ py-modules = [
   "cdn_mirror", "bucket_stats", "manager", "parse_manifests", "inspect_bundles",
 ]
 include-package-data = false
+package-data = { object_storage_toolkit = ["web/*.html"] }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

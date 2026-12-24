@@ -11,6 +11,7 @@ Inventory and index operations read listing metadata. Building an index and brow
 - Resumable paginated inventory snapshots in JSON Lines format.
 - Offline, resumable SQLite index with CSV, tree, and summary reports.
 - Interactive read-only inventory browser with on-demand content commands.
+- Phone-friendly web browser and streaming proxy for public S3-style buckets.
 - Selective dry-run-first downloads with resumable `.part` files and verification.
 - Legacy complete mirror tool, listing statistics, local manifest parsing, and optional Unity bundle inspection.
 - Project and CDN workspace management.
@@ -77,6 +78,33 @@ objectrover fs --host storage.example:9443 --out ./case/downloads
 Use `--allow-http` only for an endpoint that serves plain HTTP, or `--insecure` only when you intentionally need to skip HTTPS certificate checks. In live mode, `--out` is accepted for command-line consistency but is not created or written. Live `help` lists `ls`, `cd`, `pwd`, `tree`, `find`, `stat`, `clear`, and `exit`. Other filesystem commands remain available with `--db`; those commands may read local downloads or explicitly request a download.
 
 Indexed mode supports `ls`, `cd`, `pwd`, `tree`, `find`, `stat`, `du`, `get`, `cat`, `head`, `tail`, `wc`, `file`, `grep`, `sha256sum`, `strings`, `less`, `largest`, `ext`, `history`, `clear`, and `exit`.
+
+### Phone web UI and streaming proxy
+
+`web` serves one bundled HTML page and proxies listing and object requests to one configured bucket endpoint. It uses prefix/delimiter listing with continuation tokens, streams object bodies, forwards `Range` requests for video and PDFs, and adds CORS headers. The page previews images, PDFs, text, and video. Downloading requires tapping the Download button.
+
+Local-only example:
+
+```sh
+objectrover web --bucket-url 'https://storage.example/'
+```
+
+The listener defaults to `127.0.0.1:8080`. For HTTPS plus Basic Auth, provide a certificate, key, username, and a password environment variable:
+
+```sh
+export OBJECTROVER_WEB_PASSWORD='set-this-in-your-shell'
+objectrover web --bucket-url 'https://storage.example/' --bind 0.0.0.0 --port 8443 \
+  --tls-cert ./server.crt --tls-key ./server.key --auth-user rover \
+  --auth-password-env OBJECTROVER_WEB_PASSWORD
+```
+
+Alternatively, bind to a specific Tailscale or WireGuard interface address and assert VPN-only reachability:
+
+```sh
+objectrover web --bucket-url 'https://storage.example/' --bind 100.64.0.10 --private-network-only
+```
+
+The UI and proxy do not write bucket objects or browser state to disk and send no-store cache headers. Browsers can still buffer preview bytes in memory or their own implementation-managed caches. Live proxy mode does not sign AWS requests or support private endpoints that require upstream authentication.
 
 `stats` makes listing requests and prints page, object, and byte totals. Specify the listing URL; the placeholder default is deliberately not a live service.
 

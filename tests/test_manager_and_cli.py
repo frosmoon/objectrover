@@ -95,7 +95,8 @@ def test_importing_stats_does_not_request_network():
 
 
 @pytest.mark.parametrize(
-    "command", ["inventory", "index", "fs", "stats", "download", "mirror", "manifests", "bundles"]
+    "command",
+    ["inventory", "index", "fs", "web", "stats", "download", "mirror", "manifests", "bundles"],
 )
 def test_unified_tool_help(command, capsys):
     with pytest.raises(SystemExit) as exc:
@@ -114,10 +115,15 @@ def test_unified_manager_help_has_no_duplicate_subcommand(command, capsys):
     assert "usage:" in output
 
 
+def test_root_help_lists_web_once(capsys):
+    assert cli.main(["--help"]) == 0
+    assert capsys.readouterr().out.count("    web ") == 1
+
+
 def test_unified_cli_version_and_unknown_command(capsys):
     assert cli.main(["--version"]) == 0
     version = capsys.readouterr().out
-    assert "objectrover 0.1.1" in version
+    assert "objectrover 0.2.1" in version
     with pytest.raises(SystemExit) as exc:
         cli.main(["missing"])
     assert exc.value.code == 2

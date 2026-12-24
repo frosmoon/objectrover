@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-store">
+  <title>ObjectRover</title>
+  <style>
+    :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101318; color: #e8ebf0; }
+    body { margin: 0; }
+    header { position: sticky; top: 0; background: #171b22; padding: 1rem; border-bottom: 1px solid #303744; }
+    h1 { font-size: 1.15rem; margin: 0 0 .7rem; }
+    .tools, .crumbs { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    button, input { font: inherit; color: inherit; background: #252c37; border: 1px solid #465163; border-radius: .45rem; padding: .55rem .7rem; }
+    button { cursor: pointer; }
+    button:hover { background: #354052; }
+    input[type=search] { flex: 1; min-width: 10rem; }
+    label { font-size: .9rem; }
+    main { padding: .8rem; }
+    #status { color: #aeb8c7; min-height: 1.5rem; }
+    #listing { display: grid; gap: .3rem; }
+    .item { text-align: left; width: 100%; display: flex; justify-content: space-between; gap: 1rem; }
+    .name { overflow-wrap: anywhere; }
+    .size { color: #aeb8c7; white-space: nowrap; }
+    #preview { margin-top: 1rem; padding: .8rem; border: 1px solid #303744; border-radius: .6rem; }
+    #preview h2 { font-size: 1rem; overflow-wrap: anywhere; }
+    #viewer { max-width: 100%; }
+    #viewer img, #viewer video, #viewer iframe { width: 100%; max-height: 75vh; border: 0; object-fit: contain; }
+    #viewer pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 65vh; overflow: auto; }
+    #next { margin-top: .8rem; }
+    @media (min-width: 800px) { main { display: grid; grid-template-columns: minmax(20rem, 1fr) minmax(20rem, 1fr); gap: 1rem; } #preview { margin-top: 0; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ObjectRover</h1>
+    <nav id="crumbs" class="crumbs" aria-label="Bucket path"></nav>
+    <div class="tools" style="margin-top:.7rem">
+      <input id="filter" type="search" placeholder="Filter this folder" aria-label="Filter current folder">
+      <button id="search-folder">Search folder</button>
+      <label><input id="whole-bucket" type="checkbox"> Search whole bucket</label>
+      <button id="search">Search</button>
+    </div>
+  </header>
+  <main>
+    <section aria-label="Bucket contents">
+      <div id="status" role="status">Loading…</div>
+      <div id="listing"></div>
+      <button id="next" hidden>Load next page</button>
+    </section>
+    <section id="preview" hidden aria-label="Object preview">
+      <div class="tools"><h2 id="preview-title"></h2><button id="download">Download</button></div>
+      <div id="viewer"></div>
+    </section>
+  </main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let folder = "", entries = [], nextToken = null;
+const objectUrl = (key, download = false) => {
+  const q = new URLSearchParams({key});
+  if (download) q.set("download", "1");
+  return `/api/object?${q}`;
+};
+async function requestList(prefix, token = "", recursive = false) {
+  const q = new URLSearchParams({prefix});
+  if (token) q.set("token", token);
+  if (recursive) q.set("recursive", "1");
+  const response = await fetch(`/api/list?${q}`, {cache: "no-store"});
+  if (!response.ok) throw new Error((await response.text()) || `HTTP ${response.status}`);
+  return response.json();
+}
+function renderCrumbs() {
+  const nav = $("crumbs"); nav.replaceChildren();
+  const root = document.createElement("button"); root.textContent = "Bucket"; root.onclick = () => openFolder(""); nav.append(root);
+  let path = "";
+  for (const part of folder.split("/").filter(Boolean)) {
+    path = path ? `${path}/${part}` : part;
+    const target = path;
+    const button = document.createElement("button"); button.textContent = part; button.onclick = () => openFolder(target); nav.append(button);
+  }
+}
+function render() {
+  const needle = $("filter").value.toLocaleLowerCase();
+  const shown = entries.filter((entry) => `${entry.name} ${entry.key}`.toLocaleLowerCase().includes(needle));
+  const list = $("listing"); list.replaceChildren();
+  for (const entry of shown) {
+    const button = document.createElement("button"); button.className = "item";
+    const name = document.createElement("span"); name.className = "name";
+    name.textContent = `${entry.type === "directory" ? "📁 " : "📄 "}${entry.name}${entry.type === "directory" ? "/" : ""}`;
+    const size = document.createElement("span"); size.className = "size";
+    size.textContent = entry.type === "object" ? `${entry.size ?? 0} B` : "";
+    button.append(name, size);
+    button.onclick = () => entry.type === "directory" ? openFolder(entry.key.replace(/\/$/, "")) : preview(entry.key);
+    list.append(button);
+  }
+  $("next").hidden = !nextToken;
+}
+async function openFolder(path, token = "", reset = true) {
+  folder = path.replace(/^\/+|\/+$/g, "");
+  if (reset) { entries = []; nextToken = null; }
+  renderCrumbs(); $("status").textContent = "Reading listing metadata…";
+  try {
+    const page = await requestList(folder ? `${folder}/` : "", token);
+    entries = reset ? page.items : entries.concat(page.items);
+    nextToken = page.next_token;
+    $("status").textContent = `${entries.length} items${page.truncated ? " · more available" : ""}`;
+    render();
+  } catch (error) { $("status").textContent = `Listing failed: ${error.message}`; }
+}
+async function loadAll(prefix, recursive) {
+  const result = []; let token = "";
+  do {
+    const page = await requestList(prefix, token, recursive);
+    result.push(...page.items); token = page.next_token || "";
+    $("status").textContent = `Reading listing metadata… ${result.length} items`;
+  } while (token);
+  return result;
+}
+async function search() {
+  const whole = $("whole-bucket").checked;
+  if (whole && !window.confirm("Search the whole bucket? This reads all object listing metadata.")) return;
+  try {
+    entries = await loadAll(whole ? "" : (folder ? `${folder}/` : ""), whole);
+    nextToken = null;
+    $("status").textContent = `${entries.length} matching listing entries`;
+    render();
+  } catch (error) { $("status").textContent = `Search failed: ${error.message}`; }
+}
+async function preview(key) {
+  $("preview").hidden = false;
+  $("preview-title").textContent = key; $("viewer").replaceChildren();
+  $("download").onclick = () => { window.location.href = objectUrl(key, true); };
+  const url = objectUrl(key);
+  const extension = key.split(".").pop().toLowerCase();
+  if (["png", "jpg", "jpeg", "gif", "webp", "avif", "svg"].includes(extension)) {
+    const image = document.createElement("img"); image.src = url; image.alt = key; image.loading = "lazy"; $("viewer").append(image);
+  } else if (extension === "pdf") {
+    const frame = document.createElement("iframe"); frame.src = url; frame.title = key; $("viewer").append(frame);
+  } else if (["mp4", "webm", "mov", "m4v", "ogv"].includes(extension)) {
+    const video = document.createElement("video"); video.src = url; video.controls = true; video.preload = "metadata"; $("viewer").append(video);
+  } else {
+    const pre = document.createElement("pre"); pre.textContent = "Loading text preview…"; $("viewer").append(pre);
+    try {
+      const response = await fetch(url, {headers: {Range: "bytes=0-1048575"}, cache: "no-store"});
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const reader = response.body.getReader(), decoder = new TextDecoder("utf-8", {fatal: false});
+      let text = "", bytes = 0, truncated = false;
+      while (true) {
+        const {value, done} = await reader.read(); if (done) break;
+        const remaining = 1048576 - bytes;
+        if (value.length > remaining) { text += decoder.decode(value.subarray(0, remaining), {stream: true}); truncated = true; await reader.cancel(); break; }
+        bytes += value.length; text += decoder.decode(value, {stream: true});
+        if (bytes >= 1048576) { truncated = true; await reader.cancel(); break; }
+      }
+      pre.textContent = text + (truncated ? "\n\n[Preview limited to 1 MiB]" : "");
+    } catch (error) { pre.textContent = `Preview failed: ${error.message}`; }
+  }
+}
+$("filter").addEventListener("input", render);
+$("search-folder").onclick = () => search();
+$("search").onclick = () => search();
+$("next").onclick = () => openFolder(folder, nextToken, false);
+openFolder("");
+</script>
+</body>
+</html>

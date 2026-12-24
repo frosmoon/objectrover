@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Add a single-bucket phone-friendly web UI and streaming proxy.
+- Support paginated folder browsing, metadata search, inline previews, explicit downloads, Range requests, CORS, TLS, and Basic Auth or VPN-only binding.
+- Keep the UI and proxy stateless; preview responses use no-store cache headers.
+
 ## 0.1.0 — initial release candidate
 
 - Package the object storage inventory, index, virtual filesystem, download,
