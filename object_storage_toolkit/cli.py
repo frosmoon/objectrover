@@ -19,7 +19,7 @@ COMMANDS = {
     "mirror": ("cdn_mirror", "Mirror an authorized CDN"),
     "manifests": ("parse_manifests", "Parse manifests"),
     "bundles": ("inspect_bundles", "Inspect bundles"),
-    "project": ("manager", "Manage investigation projects"),
+    "project": ("manager", "Manage local projects"),
     "cdn": ("manager", "Manage CDN workspaces"),
     "status": ("manager", "Show workspace status"),
     "run": ("manager", "Run a tool inside a workspace"),
@@ -29,7 +29,7 @@ COMMANDS = {
 def show_help() -> None:
     print(
         """
-ObjectRover — Object Storage Investigation Toolkit
+ObjectRover — Remote Object Storage Explorer
 
 Usage:
     objectrover <command> [options]
@@ -43,7 +43,7 @@ Commands:
     mirror          Mirror an authorized CDN
     manifests       Parse manifests
     bundles         Inspect bundles
-    project         Manage investigation projects
+    project         Manage local projects
     cdn             Manage CDN workspaces
     status          Show workspace status
     run             Run a tool inside a workspace

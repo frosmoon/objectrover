@@ -417,6 +417,7 @@ def cmd_get(db, state, v):
             timeout=dl["timeout"],
             retries=dl["retries"],
             allow_http=dl["allow_http"],
+            insecure=dl.get("insecure", False),
         )
         s = sbd.download_objects(
             objs, cfg, Path(dl["out"]) / "download-results.jsonl", dl["workers"]
@@ -901,9 +902,27 @@ def run(db, state, a):
     elif cmd == "ls":
         opts = "".join(x[1:] for x in v if x.startswith("-") and len(x) > 1)
         ops = [x for x in v if not (x.startswith("-") and len(x) > 1)]
-        p = resolve_dir(db, ops[0] if ops else None, cwd, "ls")
-        if p is not None:
-            ls(db, p, "l" in opts, "h" in opts)
+        arg = ops[0] if ops else None
+        p = norm(arg, cwd) if arg is not None else cwd
+        row = (
+            db.execute(
+                "SELECT key,size FROM objects WHERE key=? AND is_dir_marker=0", (p,)
+            ).fetchone()
+            if arg is not None
+            else None
+        )
+        if row:
+            key, size = row
+            name = key.rsplit("/", 1)[-1]
+            if "l" in opts:
+                amount = human(size) if "h" in opts else f"{size or 0:,}"
+                print(f"file  {1:>10,} objects {amount:>12} bytes  {name}")
+            else:
+                print(name)
+        else:
+            p = resolve_dir(db, arg, cwd, "ls")
+            if p is not None:
+                ls(db, p, "l" in opts, "h" in opts)
     elif cmd == "find":
         p = resolve_dir(db, v[0] if v else None, cwd, "find")
         if p is not None:
@@ -1010,6 +1029,7 @@ def main():
     ap.add_argument("--retries", type=int, default=4)
     ap.add_argument("--timeout", type=float, default=45)
     ap.add_argument("--allow-http", action="store_true")
+    ap.add_argument("--insecure", action="store_true", help="disable TLS verification for HTTPS")
     args = ap.parse_args()
     db = None
     try:
@@ -1034,6 +1054,7 @@ def main():
             "retries": args.retries,
             "timeout": args.timeout,
             "allow_http": args.allow_http,
+            "insecure": args.insecure,
         },
     }
     if readline is not None:

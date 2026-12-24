@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from object_storage_toolkit import bucket_stats as stats
 from object_storage_toolkit import cli, manager
 
 
@@ -116,7 +117,7 @@ def test_unified_manager_help_has_no_duplicate_subcommand(command, capsys):
 def test_unified_cli_version_and_unknown_command(capsys):
     assert cli.main(["--version"]) == 0
     version = capsys.readouterr().out
-    assert "objectrover 0.1.0" in version
+    assert "objectrover 0.1.1" in version
     with pytest.raises(SystemExit) as exc:
         cli.main(["missing"])
     assert exc.value.code == 2
@@ -139,3 +140,44 @@ def test_optional_bundle_dependency_error_is_friendly(tmp_path, monkeypatch, cap
     error = capsys.readouterr().err
     assert "UnityPy is required" in error
     assert "Traceback" not in error
+
+
+def test_stats_reports_certificate_failure_without_traceback(monkeypatch, capsys):
+    import ssl
+    import urllib.error
+    import urllib.request
+
+    def fail(*_args, **_kwargs):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError("IP address mismatch"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail)
+    result = stats.main(["--list-url", "https://127.0.0.1/", "--timeout", "1"])
+    output = capsys.readouterr()
+    assert result == 2
+    assert "IP address mismatch" in output.err
+    assert "Traceback" not in output.err
+
+
+def test_stats_insecure_passes_unverified_context(monkeypatch, capsys):
+    import ssl
+    import urllib.request
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/" />'
+
+    def fake_open(_request, *, timeout, context):
+        assert timeout == 60
+        assert context.check_hostname is False
+        assert context.verify_mode == ssl.CERT_NONE
+        return Response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+    assert stats.main(["--list-url", "https://127.0.0.1/", "--insecure"]) == 0
+    assert "BUCKET SUMMARY" in capsys.readouterr().out

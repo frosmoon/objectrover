@@ -39,6 +39,9 @@ def test_virtual_path_and_read_only_listing(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(pydoc, "pager", lambda _text: None)
     assert bucket_fs.run(db, state, ["pwd"])
     bucket_fs.run(db, state, ["ls", "docs"])
+    bucket_fs.run(db, state, ["ls", "docs/a.txt"])
+    bucket_fs.run(db, state, ["ls", "docs/a.txt"])
+    bucket_fs.run(db, state, ["ls", "docs/missing.txt"])
     bucket_fs.run(db, state, ["stat", "docs/a.txt"])
     for command in (
         ["cd", "docs"],
@@ -65,6 +68,7 @@ def test_virtual_path_and_read_only_listing(tmp_path, capsys, monkeypatch):
         assert bucket_fs.run(db, state, command)
     out = capsys.readouterr().out
     assert "/" in out and "a.txt" in out and "Type: object" in out
+    assert "no such directory in this snapshot" in out
     assert not bucket_fs.run(db, state, ["exit"])
     db.close()
 
@@ -106,3 +110,10 @@ def test_content_decoding_limits_and_download_confirmation(tmp_path, monkeypatch
     assert bucket_fs._ensure_local(db, state, "empty.txt", auto_yes=True) == out / "empty.txt"
     assert "Cancelled." in capsys.readouterr().out
     db.close()
+
+
+def test_nested_virtual_path_resolution_is_repeatable():
+    path = "icons/carbon/assets/carbon"
+    for _ in range(10):
+        assert bucket_fs.norm(path, "") == path
+        assert bucket_fs.norm("/" + path + "/", "elsewhere") == path

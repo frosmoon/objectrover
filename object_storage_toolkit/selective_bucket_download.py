@@ -44,6 +44,7 @@ import os
 import random
 import re
 import sqlite3
+import ssl
 import sys
 import threading
 import urllib.parse
@@ -53,7 +54,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 DEFAULT_BASE_URL = "https://storage.example.invalid/"
@@ -87,6 +88,7 @@ class Config:
     retries: int
     delay: float
     stop: threading.Event
+    insecure: bool = False
 
 
 def make_config(
@@ -97,6 +99,7 @@ def make_config(
     retries: int = 4,
     delay: float = 0.0,
     allow_http: bool = False,
+    insecure: bool = False,
     stop: threading.Event | None = None,
 ) -> Config:
     base = base_url.rstrip("/") + "/"
@@ -111,7 +114,13 @@ def make_config(
     if retries < 0 or timeout <= 0 or delay < 0:
         raise ValueError("retries and delay must be >= 0 and timeout must be > 0")
     return Config(
-        base, Path(root), float(timeout), int(retries), float(delay), stop or threading.Event()
+        base,
+        Path(root),
+        float(timeout),
+        int(retries),
+        float(delay),
+        stop or threading.Event(),
+        insecure,
     )
 
 
@@ -136,11 +145,12 @@ def human(n: float) -> str:
 # ---------- HTTP with retries ----------
 
 
-def http_open(url: str, timeout: float, headers: dict | None = None):
+def http_open(url: str, timeout: float, headers: dict | None = None, *, insecure: bool = False):
     h = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
     if headers:
         h.update(headers)
-    return urlopen(Request(url, headers=h), timeout=timeout)
+    context = ssl._create_unverified_context() if insecure else ssl.create_default_context()
+    return urlopen(Request(url, headers=h), timeout=timeout, context=context)
 
 
 def _backoff(attempt: int, delay: float) -> float:
@@ -158,9 +168,15 @@ def with_retries(
             return fn()
         except Permanent:
             raise
+        except ssl.SSLCertVerificationError as e:
+            raise Permanent(f"TLS certificate verification failed: {e}") from e
         except HTTPError as e:
             if e.code not in RETRYABLE_HTTP:
                 raise Permanent(f"HTTP {e.code}") from e
+            last = e
+        except URLError as e:
+            if isinstance(e.reason, ssl.SSLCertVerificationError):
+                raise Permanent(f"TLS certificate verification failed: {e.reason}") from e
             last = e
         except (OSError, http.client.HTTPException, ET.ParseError, RuntimeError, ValueError) as e:
             last = e
@@ -181,6 +197,7 @@ def list_page(
     retries: int,
     delay: float,
     stop: threading.Event,
+    insecure: bool = False,
 ):
     params = {"max-keys": str(MAX_KEYS)}
     if marker:
@@ -188,7 +205,7 @@ def list_page(
     url = list_url + ("&" if "?" in list_url else "?") + urllib.parse.urlencode(params)
 
     def fetch():
-        with http_open(url, timeout) as r:
+        with http_open(url, timeout, insecure=insecure) as r:
             if r.status != 200:
                 raise RuntimeError(f"HTTP {r.status}")
             return ET.fromstring(r.read())
@@ -228,6 +245,7 @@ def build_inventory(
     retries: int,
     delay: float,
     stop: threading.Event,
+    insecure: bool = False,
 ) -> list[Obj]:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_name(out_path.name + ".tmp")
@@ -235,7 +253,9 @@ def build_inventory(
     marker, seen, pages = None, set(), 0
     with tmp.open("w", encoding="utf-8") as f:
         while True:
-            page, truncated, nxt = list_page(list_url, marker, timeout, retries, delay, stop)
+            page, truncated, nxt = list_page(
+                list_url, marker, timeout, retries, delay, stop, insecure
+            )
             pages += 1
             if truncated and not page:
                 raise RuntimeError("listing says truncated but returned no objects")
@@ -422,7 +442,7 @@ def _download_attempt(obj: Obj, url: str, part: Path, cfg: Config) -> tuple[str,
     if have < obj.size:
         headers = {"Range": f"bytes={have}-"} if have else {}
         try:
-            resp = http_open(url, cfg.timeout, headers)
+            resp = http_open(url, cfg.timeout, headers, insecure=cfg.insecure)
         except HTTPError as e:
             if e.code == 416:  # the .part does not fit this object any more
                 part.unlink(missing_ok=True)
@@ -665,6 +685,7 @@ def parse_args(argv=None):
         "--manifest", default="", help="results JSONL (default OUT/download-results.jsonl)"
     )
     p.add_argument("--allow-http", action="store_true", help="permit plain http:// URLs")
+    p.add_argument("--insecure", action="store_true", help="disable TLS verification (unsafe)")
     return p.parse_args(argv)
 
 
@@ -682,6 +703,7 @@ def main(argv=None) -> int:
             retries=args.retries,
             delay=args.delay,
             allow_http=args.allow_http,
+            insecure=args.insecure,
         )
     except ValueError as e:
         _die(str(e))
@@ -710,6 +732,7 @@ def main(argv=None) -> int:
                 retries=cfg.retries,
                 delay=cfg.delay,
                 stop=cfg.stop,
+                insecure=cfg.insecure,
             )
         elif args.inventory:
             source = load_jsonl(Path(args.inventory))

@@ -64,6 +64,75 @@ def test_url_validation_rejects_credentials_and_http_by_default(tmp_path):
         sbd.make_config("https://user:pass@storage.example.invalid/", tmp_path)
 
 
+def test_certificate_verification_failure_is_not_retried(tmp_path, monkeypatch):
+    import ssl
+    from urllib.error import URLError
+
+    cfg = sbd.make_config("https://storage.example.invalid/", tmp_path, retries=4)
+    calls = []
+
+    def fail(*_args, **_kwargs):
+        calls.append(True)
+        raise URLError(ssl.SSLCertVerificationError("hostname mismatch"))
+
+    monkeypatch.setattr(sbd, "http_open", fail)
+    result = sbd.fetch_object(sbd.Obj("object", 1), cfg)
+    assert result["status"] == "failed"
+    assert "TLS certificate verification failed" in result["error"]
+    assert len(calls) == 1
+
+
+def test_insecure_setting_reaches_object_request(tmp_path, monkeypatch):
+    body = b"fixture"
+    obj = sbd.Obj("object", len(body), hashlib.md5(body).hexdigest())
+    cfg = sbd.make_config("https://storage.example.invalid/", tmp_path, insecure=True, retries=0)
+    calls = []
+
+    def response(_url, _timeout, headers=None, *, insecure=False):
+        calls.append(insecure)
+        return Response(body)
+
+    monkeypatch.setattr(sbd, "http_open", response)
+    assert sbd.fetch_object(obj, cfg)["status"] == "downloaded"
+    assert calls == [True]
+
+
+def test_fs_get_passes_insecure_setting_to_download_config(tmp_path, monkeypatch):
+    import sqlite3
+
+    from object_storage_toolkit import bucket_fs
+
+    db = sqlite3.connect(":memory:")
+    db.execute(
+        "create table objects(key text,size integer,etag text,last_modified text,"
+        "is_dir_marker integer)"
+    )
+    db.execute("create table directories(path text)")
+    db.execute("insert into objects values('file',1,'','',0)")
+    state = {
+        "cwd": "",
+        "dl": {
+            "base_url": "https://storage.example.invalid/",
+            "out": str(tmp_path),
+            "workers": 1,
+            "retries": 0,
+            "timeout": 1,
+            "allow_http": False,
+            "insecure": True,
+        },
+    }
+    received = []
+
+    def download(_objects, config, _manifest, _workers):
+        received.append(config.insecure)
+        return {"downloaded": 0, "skipped-existing": 0, "failed": 0, "failed_items": []}
+
+    monkeypatch.setattr(sbd, "download_objects", download)
+    bucket_fs.cmd_get(db, state, ["file"])
+    assert received == [True]
+    db.close()
+
+
 def test_failed_http_is_recorded_without_leaving_final_file(tmp_path, monkeypatch):
     from urllib.error import HTTPError
 
@@ -117,7 +186,8 @@ def test_interrupted_part_resumes_with_range(tmp_path, monkeypatch):
         "Content-Range": f"bytes {half}-{len(body) - 1}/{len(body)}",
     }
 
-    def open_response(_url, _timeout, headers=None):
+    def open_response(_url, _timeout, headers=None, *, insecure=False):
+        assert insecure is False
         response = responses.pop(0)
         if response.status == 206:
             assert headers == {"Range": f"bytes={half}-"}

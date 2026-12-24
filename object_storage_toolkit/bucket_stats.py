@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import ssl
+import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -16,6 +19,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list-url", default=DEFAULT_BASE)
     parser.add_argument("--timeout", type=float, default=60)
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="disable TLS certificate verification (unsafe; HTTPS only)",
+    )
     args = parser.parse_args(argv)
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
@@ -32,6 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     marker = None
     total_objects = total_bytes = pages = 0
     last_key = None
+    context = ssl._create_unverified_context() if args.insecure else ssl.create_default_context()
     while True:
         params = {"max-keys": MAX_KEYS}
         if marker:
@@ -42,8 +51,15 @@ def main(argv: list[str] | None = None) -> int:
         request = urllib.request.Request(
             url, headers={"User-Agent": "bucket-inventory-counter/1.0"}
         )
-        with urllib.request.urlopen(request, timeout=args.timeout) as response:
-            root = ET.fromstring(response.read())
+        try:
+            with urllib.request.urlopen(request, timeout=args.timeout, context=context) as response:
+                root = ET.fromstring(response.read())
+        except (urllib.error.URLError, TimeoutError, OSError, ET.ParseError, ValueError) as exc:
+            reason = getattr(exc, "reason", exc)
+            print(
+                f"bucket-stats: request failed for {endpoint.geturl()}: {reason}", file=sys.stderr
+            )
+            return 2
         pages += 1
         contents = root.findall("s3:Contents", NS)
         for item in contents:

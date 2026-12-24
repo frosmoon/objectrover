@@ -1,3 +1,3 @@
-"""Object Storage Investigation Toolkit."""
+"""ObjectRover remote object storage toolkit."""
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
