@@ -163,6 +163,6 @@ Tests use temporary directories, temporary SQLite databases, and mocked HTTP; th
 
 ## License
 
-This project is proposed under **GNU GPL version 2 only** (`GPL-2.0-only`). The `LICENSE` file has a copyright-holder placeholder because this repository does not identify who owns the project copyright. Replace the placeholder with an authorized holder before publication; no ownership of third-party code is asserted.
+This project is proposed under **GNU GPL version 3 or later** (`GPL-3.0-or-later`). The `LICENSE` file has a copyright-holder placeholder because this repository does not identify who owns the project copyright. Replace the placeholder with an authorized holder before publication; no ownership of third-party code is asserted.
 
-GPLv2 keeps distributed copies and covered modifications under GPLv2 and requires source availability under its terms. It does not prohibit commercial use, charging for copies, or earning money from related services. If your requirement is to prohibit all commercial use, that is a different license goal and is not an OSI-approved open-source license.
+Covered distributions and modifications must comply with GPLv3-or-later, including its source and recipient-rights requirements. The license does not prohibit commercial use, charging for copies, or earning money from related services. The project intends to keep the official core under this free software license and welcomes outside contributions; see [CONTRIBUTING.md](CONTRIBUTING.md).

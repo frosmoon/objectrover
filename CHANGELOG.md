@@ -7,5 +7,5 @@
 - Add the unified `awsfs` command while retaining standalone scripts and
   dedicated console commands.
 - Keep Unity bundle inspection in the optional `bundles` extra.
-- Propose GPL version 2 only licensing, pending replacement of the copyright-holder placeholder.
+- Propose GPL version 3 or later licensing, pending replacement of the copyright-holder placeholder.
 - No PyPI upload has been made.

@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Inventory, inspect, index, and selectively download authorized object storage"
 readme = "README.md"
 requires-python = ">=3.10"
-license = "GPL-2.0-only"
+license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 dependencies = []
 classifiers = [
